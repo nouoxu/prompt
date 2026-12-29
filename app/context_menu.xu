@@ -7,11 +7,27 @@ prend #prompt/render
 
 const CTX_W = 264
 const CTX_ROW_H = 26
+const CTX_SEP_H = 9
 const CTX_COUNT = 13
+
+fn ctx_is_sep_before(i int) bool {
+    << i == 3 || i == 6 || i == 9 || i == 12
+}
+
+fn ctx_row_y(my int, idx int) int {
+    $y := my + 6
+    for i in 0:idx {
+        y += CTX_ROW_H
+    }
+    for i in 0:(idx + 1) {
+        if i <= idx && ctx_is_sep_before(i) { y += CTX_SEP_H }
+    }
+    << y
+}
 
 pub fn context_menu_bounds(app &PromptApp, out_x $&int, out_y $&int, out_w $&int, out_h $&int) {
     mw := CTX_W
-    mh := CTX_COUNT * CTX_ROW_H + 12
+    mh := CTX_COUNT * CTX_ROW_H + 4 * CTX_SEP_H + 12
     mx := pcore.clamp_i(app.ctx_menu_x, 8, pcore.max_i(8, app.width - mw - 8))
     my := pcore.clamp_i(app.ctx_menu_y, 8, pcore.max_i(8, app.height - mh - 8))
     *out_x = mx
@@ -92,9 +108,9 @@ pub fn render_context_menu(raster $&plat.SwRaster, fonts $&prend.FontContext, ap
     raster.draw_round_border(mx, my, mw, mh, 8, th.border_rgb)
 
     for i in 0:CTX_COUNT {
-        ry := my + 6 + i * CTX_ROW_H
-        if i == 3 || i == 6 || i == 9 || i == 12 {
-            raster.fill_rect(mx + 12, ry - 1, mw - 24, 1, pcore.blend_rgb(th.border_rgb, th.elevated_bg, 190))
+        ry := ctx_row_y(my, i)
+        if ctx_is_sep_before(i) {
+            raster.fill_rect(mx + 12, ry - 5, mw - 24, 1, pcore.blend_rgb(th.border_rgb, th.elevated_bg, 190))
         }
         hov := rect_contains(app.hover_x, app.hover_y, mx + 5, ry, mw - 10, CTX_ROW_H)
         disabled := i == 0 && app.ctx_menu_link.len == 0 && !has_sel
@@ -107,14 +123,15 @@ pub fn render_context_menu(raster $&plat.SwRaster, fonts $&prend.FontContext, ap
         if i == 0 && app.ctx_menu_link.len > 0 { ic = ICON_LINK }
         else if i == 7 && app.toolbelt_open { ic = ICON_CHECK }
         else if i == 10 && app.cfg.window_snap == pcore.SNAP_TOP { ic = ICON_CHECK }
+        danger_c := pcore.sel_i(th.is_dark, pcore.XU_BRAND_GLOW, 0xBE123C)
         $icol := th.muted_rgb
-        if i == 12 { icol = pcore.XU_BRAND_GLOW }
-        else if i == 0 && app.ctx_menu_link.len > 0 { icol = pcore.XU_SKY }
+        if i == 12 { icol = danger_c }
+        else if i == 0 && app.ctx_menu_link.len > 0 { icol = th.accent_rgb }
         else if (i == 7 && app.toolbelt_open) || (i == 9 && app.cfg.always_on_top) || (i == 10 && app.cfg.window_snap == pcore.SNAP_TOP) { icol = th.accent_rgb }
         else if hov && !disabled { icol = th.fg_rgb }
         draw_ui_or_vec_icon(raster, fonts, mx + 12, ry + 3, 16, CTX_ROW_H - 6, 12.0, ic, i == 9 && app.cfg.always_on_top, icol, pcore.sel_i(disabled, 130, 245))
         $col := th.fg_rgb
-        if i == 12 { col = pcore.XU_BRAND_GLOW }
+        if i == 12 { col = danger_c }
         else if disabled { col = th.muted_rgb }
         hint := ctx_item_shortcut_hint(app, i)
         hx_left := draw_keycap_badge(raster, fonts, th, mx + mw - 10, ry, CTX_ROW_H, &hint)
@@ -151,9 +168,16 @@ pub fn handle_context_menu_click(app $&PromptApp, px int, py int) bool {
         app.needs_full_redraw = true
         << true
     }
-    idx := (py - (my + 6)) / CTX_ROW_H
-    if idx >= 0 && idx < CTX_COUNT {
-        execute_context_menu_item(app, idx)
+    $hit := -1
+    for i in 0:CTX_COUNT {
+        ry := ctx_row_y(my, i)
+        if py >= ry && py < ry + CTX_ROW_H {
+            hit = i
+            <-
+        }
+    }
+    if hit >= 0 {
+        execute_context_menu_item(app, hit)
     } else {
         app.ctx_menu_open = false
         app.ctx_menu_link = ""
@@ -172,7 +196,7 @@ pub fn paste_dialog_bounds(win_w int, win_h int, out_x $&int, out_y $&int, out_w
 }
 
 pub fn render_paste_confirm_dialog(raster $&plat.SwRaster, fonts $&prend.FontContext, app &PromptApp) {
-    raster.fill_rect_alpha(0, 0, app.width, app.height, 0x000000, 145)
+    raster.fill_rect_alpha(0, 0, app.width, app.height, 0x000000, pcore.sel_i(app.theme.is_dark, 145, 76))
     $dx := 0
     $dy := 0
     $dw := 0
@@ -180,17 +204,18 @@ pub fn render_paste_confirm_dialog(raster $&plat.SwRaster, fonts $&prend.FontCon
     paste_dialog_bounds(app.width, app.height, $&dx, $&dy, $&dw, $&dh)
     th := &app.theme
     loc := app.locale
+    warn_c := pcore.sel_i(th.is_dark, pcore.XU_AMBER, 0xB45309)
+    hdr_bg := pcore.sel_i(th.is_dark, th.surface_bg, pcore.blend_rgb(0x000000, th.elevated_bg, 10))
 
     raster.draw_soft_shadow(dx, dy, dw, dh, 10)
     raster.fill_round_rect(dx, dy, dw, dh, 10, th.elevated_bg)
-    raster.draw_round_border(dx, dy, dw, dh, 10, pcore.blend_rgb(pcore.XU_AMBER, th.border_rgb, 160))
-    raster.fill_round_rect(dx, dy, dw, 34, 10, th.surface_bg)
-    raster.fill_rect(dx, dy + 24, dw, 10, th.surface_bg)
-    raster.fill_rect(dx, dy + 33, dw, 1, th.border_rgb)
-    _ := fonts.draw_ui_icon(raster, dx + 12, dy + 6, 18, 22, 13.5, ICON_ALERT_TRIANGLE, pcore.XU_AMBER, 250)
+    raster.draw_round_border(dx, dy, dw, dh, 10, pcore.blend_rgb(warn_c, th.border_rgb, 140))
+    raster.fill_rounded_top_rect_rgba(dx + 1, dy + 1, dw - 2, 33, 9, hdr_bg, 255)
+    raster.fill_rect(dx + 1, dy + 33, dw - 2, 1, th.border_rgb)
+    _ := fonts.draw_ui_icon(raster, dx + 12, dy + 6, 18, 22, 13.5, ICON_ALERT_TRIANGLE, warn_c, 250)
     ttl := pi18n.tr(loc, "paste_dlg_title")
     ty_t := fonts.ui_box_text_y(dy, 34, 12.0)
-    _ := fonts.draw_ui_text(raster, dx + 34, ty_t, 12.0, pcore.XU_AMBER, 255, true, &ttl, dx + 32, dy + 2, dx + dw - 34, dy + 32)
+    _ := fonts.draw_ui_text(raster, dx + 34, ty_t, 12.0, warn_c, 255, true, &ttl, dx + 32, dy + 2, dx + dw - 34, dy + 32)
     cls_hov := rect_contains(app.hover_x, app.hover_y, dx + dw - 28, dy + 6, 22, 22)
     draw_chrome_icon_btn(raster, fonts, th, dx + dw - 28, dy + 6, 22, 22, false, cls_hov, ICON_CLOSE, 11.0)
 
@@ -220,7 +245,8 @@ pub fn render_paste_confirm_dialog(raster $&plat.SwRaster, fonts $&prend.FontCon
 
     sx := dx + 26 + bw
     shov := rect_contains(app.hover_x, app.hover_y, sx, by, bw, 30)
-    draw_styled_icon_btn_ex(raster, fonts, sx, by, bw, 30, 6, pcore.sel_i(shov, pcore.blend_rgb(pcore.XU_SKY, th.surface_bg, 45), pcore.blend_rgb(pcore.XU_SKY, th.surface_bg, 22)), pcore.XU_SKY, pcore.XU_SKY, th.fg_rgb, true, ICON_SWAP_H, pi18n.tr3(loc, "去换行 (Tab)", "改行削除", "Strip Lines"))
+    strip_bg := pcore.blend_rgb(th.accent_rgb, th.surface_bg, pcore.sel_i(shov, 44, 22))
+    draw_styled_icon_btn_ex(raster, fonts, sx, by, bw, 30, 6, strip_bg, th.accent_rgb, th.accent_rgb, th.fg_rgb, true, ICON_SWAP_H, pi18n.tr3(loc, "去换行 (Tab)", "改行削除", "Strip Lines"))
 
     px_b := dx + 36 + bw * 2
     ui_primary_btn(raster, fonts, th, app.hover_x, app.hover_y, px_b, by, bw, 30, ICON_PASTE, pi18n.tr3(loc, "粘贴 (Enter)", "貼付 (Enter)", "Paste (Enter)"))

@@ -318,7 +318,7 @@ pub fn palette_modal_bounds(win_w int, win_h int, out_x $&int, out_y $&int, out_
 }
 
 pub fn render_command_palette(raster $&plat.SwRaster, fonts $&prend.FontContext, app &PromptApp) {
-    raster.fill_rect_alpha(0, 0, app.width, app.height, 0x000000, 108)
+    raster.fill_rect_alpha(0, 0, app.width, app.height, 0x000000, pcore.sel_i(app.theme.is_dark, 118, 64))
     $px := 0
     $py := 0
     $pw := 0
@@ -330,9 +330,9 @@ pub fn render_command_palette(raster $&plat.SwRaster, fonts $&prend.FontContext,
     raster.fill_round_rect(px, py, pw, ph, 10, th.elevated_bg)
     raster.draw_round_border(px, py, pw, ph, 10, th.border_rgb)
 
-    raster.fill_round_rect(px, py, pw, 32, 10, th.surface_bg)
-    raster.fill_rect(px, py + 22, pw, 10, th.surface_bg)
-    raster.fill_rect(px, py + 31, pw, 1, th.border_rgb)
+    hdr_bg := pcore.sel_i(th.is_dark, th.surface_bg, pcore.blend_rgb(0x000000, th.elevated_bg, 10))
+    raster.fill_rounded_top_rect_rgba(px + 1, py + 1, pw - 2, 31, 9, hdr_bg, 255)
+    raster.fill_rect(px + 1, py + 31, pw - 2, 1, th.border_rgb)
     _ := fonts.draw_ui_icon(raster, px + 12, py + 5, 18, 22, 13.0, ICON_TERMINAL_BOX, th.accent_rgb, 248)
     ttl := pi18n.tr(app.locale, "palette_title")
     ty_ttl := fonts.ui_box_text_y(py, 32, 12.0)
@@ -345,8 +345,8 @@ pub fn render_command_palette(raster $&plat.SwRaster, fonts $&prend.FontContext,
 
     ib_y := py + 37
     raster.fill_round_rect(px + 12, ib_y, pw - 24, 30, 7, th.canvas_bg)
-    raster.draw_round_border(px + 12, ib_y, pw - 24, 30, 7, pcore.XU_SKY)
-    _ := fonts.draw_ui_icon(raster, px + 19, ib_y + 4, 18, 22, 12.5, ICON_SEARCH, pcore.XU_SKY, 245)
+    raster.draw_round_border(px + 12, ib_y, pw - 24, 30, 7, th.accent_rgb)
+    _ := fonts.draw_ui_icon(raster, px + 19, ib_y + 4, 18, 22, 12.5, ICON_SEARCH, th.accent_rgb, 245)
     $qdisp := app.palette_query + ""
     qcol := pcore.sel_i(qdisp.len > 0, th.fg_rgb, th.muted_rgb)
     if qdisp.len == 0 { qdisp = pi18n.tr(app.locale, "palette_hint") }
@@ -354,7 +354,7 @@ pub fn render_command_palette(raster $&plat.SwRaster, fonts $&prend.FontContext,
     cnt_x := draw_keycap_badge(raster, fonts, th, px + pw - 18, ib_y, 30, &cnt_s)
     _ := fonts.draw_ui_text(raster, px + 41, ty_q, 12.0, qcol, 255, false, &qdisp, px + 38, ib_y + 2, cnt_x - 8, ib_y + 28)
 
-    max_vis := pcore.max_i(1, (ph - 78) / 28)
+    max_vis := pcore.max_i(1, (ph - 104) / 28)
     sel := pcore.clamp_i(app.palette_sel, 0, pcore.max_i(0, items.len - 1))
     $start := 0
     if sel >= max_vis { start = sel - max_vis + 1 }
@@ -370,6 +370,7 @@ pub fn render_command_palette(raster $&plat.SwRaster, fonts $&prend.FontContext,
             raster.fill_round_rect(px + 12, ry, pw - 24, 26, 6, rbg)
         }
         if is_sel {
+            raster.draw_round_border(px + 12, ry, pw - 24, 26, 6, pcore.blend_rgb(th.accent_rgb, th.border_rgb, 110))
             raster.fill_round_rect(px + 15, ry + 5, 3, 16, 1, th.accent_rgb)
         }
         ic := palette_action_icon(&items[idx].id)
@@ -383,6 +384,9 @@ pub fn render_command_palette(raster $&plat.SwRaster, fonts $&prend.FontContext,
         _ := fonts.draw_ui_text(raster, px + 42, ty_r, 11.5, th.fg_rgb, 250, is_sel, &disp_lbl, px + 40, ry + 1, hx_left - 6, ry + 25)
         row_i += 1
     }
+    raster.fill_rect(px + 1, py + ph - 27, pw - 2, 1, th.border_rgb)
+    kh := pi18n.tr3(app.locale, "↑↓ 选择   ·   Enter 执行   ·   Esc 关闭", "↑↓ 選択   ·   Enter 実行   ·   Esc 閉じる", "↑↓ Navigate   ·   Enter Run   ·   Esc Close")
+    _ := fonts.draw_ui_text(raster, px + 16, fonts.ui_box_text_y(py + ph - 26, 25, 10.5), 10.5, th.muted_rgb, 230, false, &kh, px + 12, py + ph - 26, px + pw - 12, py + ph - 1)
 }
 
 pub fn handle_palette_click(app $&PromptApp, mx int, my int) bool {
@@ -403,7 +407,7 @@ pub fn handle_palette_click(app $&PromptApp, mx int, my int) bool {
     }
     if my >= py + 72 {
         items := filter_palette_actions(&app.cfg, &app.palette_query)
-        max_vis := pcore.max_i(1, (ph - 78) / 28)
+        max_vis := pcore.max_i(1, (ph - 104) / 28)
         sel := pcore.clamp_i(app.palette_sel, 0, pcore.max_i(0, items.len - 1))
         $start := 0
         if sel >= max_vis { start = sel - max_vis + 1 }
@@ -426,7 +430,7 @@ pub fn render_toast_banner(raster $&plat.SwRaster, fonts $&prend.FontContext, ap
     tx := app.width - tw - 16
     $ty := app.chrome_top_height() + pcore.sel_i(app.search_open, 48, 12)
     if app.snap_menu_open {
-        ty = pcore.max_i(ty, pcore.TITLEBAR_H + 220)
+        ty = pcore.max_i(ty, pcore.TITLEBAR_H + 256)
     }
     th := &app.theme
     raster.draw_soft_shadow(tx, ty, tw, th_h, 8)
@@ -434,8 +438,10 @@ pub fn render_toast_banner(raster $&plat.SwRaster, fonts $&prend.FontContext, ap
     raster.draw_round_border(tx, ty, tw, th_h, 8, th.border_rgb)
     raster.fill_round_rect(tx + 6, ty + 11, 3, th_h - 22, 1, th.accent_rgb)
     _ := fonts.draw_ui_icon(raster, tx + 14, ty + 7, 16, 18, 12.5, ICON_INFO_CIRCLE, th.accent_rgb, 248)
-    _ := fonts.draw_ui_text(raster, tx + 34, ty + 8, 11.5, th.accent_rgb, 255, true, &app.toast_title, tx + 32, ty + 2, tx + tw - 28, ty + 26)
-    _ := fonts.draw_ui_icon(raster, tx + tw - 24, ty + 7, 16, 16, 10.5, ICON_CLOSE, th.muted_rgb, 220)
+    _ := fonts.draw_ui_text(raster, tx + 34, ty + 8, 11.5, th.fg_rgb, 255, true, &app.toast_title, tx + 32, ty + 2, tx + tw - 28, ty + 26)
+    cl_hov := rect_contains(app.hover_x, app.hover_y, tx + tw - 26, ty + 6, 20, 18)
+    if cl_hov { raster.fill_round_rect(tx + tw - 26, ty + 6, 20, 18, 4, pcore.blend_rgb(th.fg_rgb, th.elevated_bg, 24)) }
+    _ := fonts.draw_ui_icon(raster, tx + tw - 24, ty + 7, 16, 16, 10.5, ICON_CLOSE, pcore.sel_i(cl_hov, th.fg_rgb, th.muted_rgb), 220)
     disp_b := fonts.ellipsize_ui_text(11.0, &app.toast_body, tw - 30)
     _ := fonts.draw_ui_text(raster, tx + 15, ty + 28, 11.0, th.fg_rgb, 245, false, &disp_b, tx + 12, ty + 24, tx + tw - 10, ty + th_h - 4)
 }

@@ -247,12 +247,12 @@ pub fn prefs_build_tab5(s $&widgets.Screen, h $&PrefsWidgetHost, app &PromptApp,
     _ := w_label(s, ug, pi18n.tr(loc, "upd_title"), 11.5, true, 600, th.muted_rgb, 0.0, 36.0, 102.0, iw - 230.0, 20.0)
     u.bdg_mode = w_badge(s, plat.updater_current_target_triple())
     prend.patch_badge_accent(s, u.bdg_mode, th, false)
-    w_place(s, u.bdg_mode, ug, fw - 178.0, 100.0, 142.0, 24.0)
+    w_place(s, u.bdg_mode, ug, fw - 196.0, 100.0, 160.0, 24.0)
 
     u.lbl_cur_ver = w_label(s, ug, "Prompt v" + pcore.PROMPT_VERSION, 18.0, false, 700, th.fg_rgb, 0.0, 36.0, 130.0, 320.0, 30.0)
     u.bdg_status = w_badge(s, upd_badge_label(loc, app.upd.state))
     prend.patch_badge_accent(s, u.bdg_status, th, app.upd.state == UPD_UI_AVAILABLE)
-    w_place(s, u.bdg_status, ug, fw - 148.0, 133.0, 112.0, 24.0)
+    w_place(s, u.bdg_status, ug, fw - 126.0, 133.0, 90.0, 24.0)
 
     u.lbl_status = w_label(s, ug, upd_status_label(loc, app.upd.state), 12.5, false, 500, th.fg_rgb, 0.0, 36.0, 168.0, iw - 32.0, 24.0)
     u.lbl_detail = w_label(s, ug, "", 11.0, true, 400, th.muted_rgb, 0.0, 36.0, 194.0, iw - 32.0, 20.0)
@@ -266,7 +266,7 @@ pub fn prefs_build_tab5(s $&widgets.Screen, h $&PrefsWidgetHost, app &PromptApp,
     w_place(s, u.btn_check, ug, 36.0, 228.0, bw, 32.0)
 
     u.btn_install = w_vbtn(s, draw.ICON_DOWNLOAD, pi18n.tr(loc, "upd_install"))
-    s.set_button_variant(u.btn_install, widgets.BUTTON_PRIMARY) >>> (e) {
+    s.set_button_variant(u.btn_install, widgets.BUTTON_OUTLINE) >>> (e) {
         _ := e.msg()
         <<
     }
@@ -340,6 +340,10 @@ pub fn prefs_sync_tab5(app $&PromptApp, th &pcore.TermTheme) {
         det = src + "  ·  SHA-256 verified"
     }
     w_set_text(s, u.lbl_detail, shorten_display_tail(&det, 78))
+    s.set_button_variant(u.btn_install, pcore.sel_i(can_install, widgets.BUTTON_PRIMARY, widgets.BUTTON_OUTLINE)) >>> (e) {
+        _ := e.msg()
+        <<
+    }
     w_set_enabled(s, u.btn_check, !is_xuos && !busy)
     w_set_enabled(s, u.btn_install, can_install)
     w_set_enabled(s, u.btn_rollback, can_rollback)

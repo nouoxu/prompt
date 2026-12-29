@@ -1,0 +1,131 @@
+@prompt/app
+
+pcore #prompt/core
+pi18n #prompt/i18n
+plat #prompt/platform
+prend #prompt/render
+
+fn draw_drag_grip_dots(raster $&plat.SwRaster, x int, cy int, rgb int) {
+    for r in 0:3 {
+        dy := cy - 3 + r * 3
+        raster.fill_rect(x, dy, 1, 1, rgb)
+        raster.fill_rect(x + 3, dy, 1, 1, rgb)
+    }
+}
+
+pub fn render_pane_headers(raster $&plat.SwRaster, fonts $&prend.FontContext, a &PromptApp, ws_alpha int) {
+    if a.pane_headers.len == 0 || a.tabs.len == 0 { << }
+    th := &a.theme
+    act_pid := a.tabs[a.active_tab].active_pane_id
+    hdr_alpha := pcore.sel_i(ws_alpha < 255, pcore.clamp_i(ws_alpha + 28, 72, 255), 255)
+    base_bg := pcore.sel_i(th.is_dark, pcore.blend_rgb(th.elevated_bg, th.surface_bg, 140), pcore.blend_rgb(0x000000, th.canvas_bg, 10))
+    act_bg := pcore.sel_i(th.is_dark, pcore.blend_rgb(th.accent_rgb, base_bg, 20), pcore.blend_rgb(th.accent_rgb, base_bg, 14))
+
+    for hi in 0:a.pane_headers.len {
+        hd := &a.pane_headers[hi]
+        is_act := hd.pane_id == act_pid
+        is_hov := rect_contains(a.hover_x, a.hover_y, hd.x, hd.y, hd.w, hd.h)
+        bg := pcore.sel_i(is_act, act_bg, base_bg)
+        if hdr_alpha < 255 {
+            raster.fill_rect_rgba(hd.x, hd.y, hd.w, hd.h, bg, hdr_alpha)
+        } else {
+            raster.fill_rect(hd.x, hd.y, hd.w, hd.h, bg)
+        }
+        raster.fill_rect(hd.x, hd.y + hd.h - 1, hd.w, 1, th.border_rgb)
+        if is_act {
+            raster.fill_rect(hd.x, hd.y, hd.w, 2, th.accent_rgb)
+        }
+
+        grip_c := pcore.sel_i(is_act || is_hov, th.muted_rgb, pcore.blend_rgb(th.muted_rgb, bg, 110))
+        draw_drag_grip_dots(raster, hd.x + 8, hd.y + hd.h / 2, grip_c)
+
+        pi := a.find_pane_index(hd.pane_id)
+        $is_fg := false
+        $is_ro := false
+        if pi >= 0 {
+            is_fg = a.panes[pi].has_fg_pty()
+            is_ro = a.panes[pi].read_only
+        }
+        dot_c := pcore.sel_i(is_fg, pcore.XU_SUCCESS, pcore.sel_i(is_act, th.accent_rgb, th.muted_rgb))
+        raster.fill_circle_q8(hd.x + 20, hd.y + hd.h / 2, 16, dot_c, 255)
+
+        $right_pad := 24
+        if is_ro {
+            ro_txt := "RO"
+            rw := 22
+            rx := hd.x + hd.w - 46
+            ry := hd.y + 4
+            raster.fill_round_rect(rx, ry, rw, 14, 3, pcore.blend_rgb(th.accent_rgb, bg, 36))
+            _ := fonts.draw_ui_text(raster, rx + 4, fonts.ui_box_text_y(ry, 14, 9.5), 9.5, th.accent_rgb, 240, true, &ro_txt, rx, ry, rx + rw, ry + 14)
+            right_pad = 50
+        }
+
+        ttl := a.pane_display_title(hd.pane_id)
+        disp := fonts.ellipsize_ui_text(10.5, &ttl, pcore.max_i(24, hd.w - 28 - right_pad))
+        fg := pcore.sel_i(is_act, th.fg_rgb, th.muted_rgb)
+        _ := fonts.draw_ui_text(raster, hd.x + 28, fonts.ui_box_text_y(hd.y, hd.h, 10.5), 10.5, fg, 245, is_act, &disp, hd.x + 26, hd.y, hd.x + hd.w - right_pad, hd.y + hd.h)
+
+        cx := hd.x + hd.w - 13
+        cy := hd.y + hd.h / 2
+        cl_hov := rect_contains(a.hover_x, a.hover_y, cx - 8, cy - 8, 16, 16)
+        if cl_hov {
+            raster.fill_round_rect(cx - 8, cy - 8, 16, 16, 4, pcore.blend_rgb(th.fg_rgb, bg, 28))
+        }
+        cl_col := pcore.sel_i(cl_hov, th.fg_rgb, pcore.sel_i(is_act || is_hov, th.muted_rgb, pcore.blend_rgb(th.muted_rgb, bg, 90)))
+        raster.draw_vec_close(cx, cy, 3, cl_col)
+    }
+}
+
+fn drop_zone_label(loc int, drop_kind int) string {
+    if drop_kind == DROP_SPLIT_LEFT { << pi18n.tr(loc, "drop_split_left") }
+    if drop_kind == DROP_SPLIT_RIGHT { << pi18n.tr(loc, "drop_split_right") }
+    if drop_kind == DROP_SPLIT_TOP { << pi18n.tr(loc, "drop_split_top") }
+    if drop_kind == DROP_SPLIT_BOTTOM { << pi18n.tr(loc, "drop_split_bottom") }
+    if drop_kind == DROP_SWAP_PANE { << pi18n.tr(loc, "drop_swap_pane") }
+    if drop_kind == DROP_DETACH_TAB { << pi18n.tr(loc, "drop_detach_tab") }
+    << pi18n.tr(loc, "drop_reorder_tab")
+}
+
+pub fn render_tab_drag_overlay(raster $&plat.SwRaster, fonts $&prend.FontContext, a &PromptApp) {
+    if !a.tab_drag.active || !a.tab_drag.dragging { << }
+    th := &a.theme
+    dk := a.tab_drag.drop_kind
+
+    if dk == DROP_TAB_REORDER || dk == DROP_DETACH_TAB {
+        lx := a.tab_drag.drop_x
+        ly := a.tab_drag.drop_y
+        lh := a.tab_drag.drop_h
+        raster.fill_round_rect(lx - 1, ly, 3, lh, 1, th.accent_rgb)
+        raster.fill_circle_q8(lx, ly, 26, th.accent_rgb, 255)
+        raster.fill_circle_q8(lx, ly + lh, 26, th.accent_rgb, 255)
+    } else if dk >= DROP_SPLIT_LEFT && dk <= DROP_SWAP_PANE && a.tab_drag.drop_w > 12 && a.tab_drag.drop_h > 12 {
+        zx := a.tab_drag.drop_x + 4
+        zy := a.tab_drag.drop_y + 4
+        zw := a.tab_drag.drop_w - 8
+        zh := a.tab_drag.drop_h - 8
+        raster.fill_round_rect_alpha(zx, zy, zw, zh, 8, th.accent_rgb, pcore.sel_i(th.is_dark, 46, 32))
+        raster.draw_round_border(zx, zy, zw, zh, 8, th.accent_rgb)
+        lbl := drop_zone_label(a.locale, dk)
+        lw := fonts.ui_text_width(12.0, &lbl) + 28
+        lh := 30
+        bx := zx + (zw - lw) / 2
+        by := zy + (zh - lh) / 2
+        raster.draw_soft_shadow(bx, by, lw, lh, 7)
+        raster.fill_round_rect(bx, by, lw, lh, 7, th.elevated_bg)
+        raster.draw_round_border(bx, by, lw, lh, 7, th.accent_rgb)
+        _ := fonts.draw_ui_text(raster, bx + 14, fonts.ui_box_text_y(by, lh, 12.0), 12.0, th.fg_rgb, 255, true, &lbl, bx + 4, by, bx + lw - 4, by + lh)
+    }
+
+    // Floating ghost tab pill following pointer
+    gt_lbl := a.tab_drag.label + ""
+    disp := fonts.ellipsize_ui_text(11.5, &gt_lbl, 160)
+    gw := pcore.clamp_i(fonts.ui_text_width(11.5, &disp) + 38, 92, 204)
+    gh := 28
+    gx := pcore.clamp_i(a.tab_drag.cur_x - a.tab_drag.grab_off_x, 4, pcore.max_i(4, a.width - gw - 4))
+    gy := pcore.clamp_i(a.tab_drag.cur_y - 14, 4, pcore.max_i(4, a.height - gh - 4))
+    raster.draw_soft_shadow(gx, gy, gw, gh, 7)
+    raster.fill_round_rect_alpha(gx, gy, gw, gh, 7, th.elevated_bg, 240)
+    raster.draw_round_border(gx, gy, gw, gh, 7, th.accent_rgb)
+    raster.fill_circle_q8(gx + 14, gy + gh / 2, 18, th.accent_rgb, 255)
+    _ := fonts.draw_ui_text(raster, gx + 24, fonts.ui_box_text_y(gy, gh, 11.5), 11.5, th.fg_rgb, 255, true, &disp, gx + 20, gy, gx + gw - 8, gy + gh)
+}

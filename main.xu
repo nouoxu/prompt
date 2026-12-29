@@ -458,6 +458,7 @@ fn main() {
             if ek == 1 {
                 btns := ev & 7
                 mods := (ev >> 16) & 0xFF
+                plat.host_desktop_set_titlebar_drag($&win, app.is_titlebar_drag_region(ex, ey))
                 cshape := app.hover_cursor_shape(ex, ey)
                 if cshape != last_cur_shape {
                     last_cur_shape = cshape

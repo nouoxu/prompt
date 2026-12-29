@@ -204,22 +204,24 @@ pub fn (r $&ScrollbackRing) clear() {
 }
 
 // O(1) ring insertion with zero array shifting once capacity is reached.
+// Non-wrapped rows trim default trailing blanks to keep scrollback memory compact.
 pub fn (r $&ScrollbackRing) push_row(row TermRow) {
     cap := r.cap
     if cap <= 0 { << }
     r.total_pushed += 1
+    trimmed := row_clone_trimmed(&row)
     if r.slots.len < cap {
-        r.slots.push(row)
+        r.slots.push(trimmed)
         r.count = r.slots.len
         <<
     }
     if r.count < cap {
         idx := (r.head + r.count) % cap
-        r.slots[idx] = row
+        r.slots[idx] = trimmed
         r.count += 1
         <<
     }
-    r.slots[r.head] = row
+    r.slots[r.head] = trimmed
     r.head = (r.head + 1) % cap
 }
 
@@ -276,23 +278,75 @@ pub fn row_overwrite_in_place(dst $&TermRow, src &TermRow) {
     row_copy_into(dst, src)
 }
 
+pub fn row_storage_len(src &TermRow) int {
+    if src.wrapped { << src.cells.len }
+    << row_trimmed_len(src)
+}
+
+pub fn row_clone_trimmed(src &TermRow) TermRow {
+    keep := row_storage_len(src)
+    $cells := []Cell{}
+    if keep > 0 {
+        cells.reserve(keep)
+        for i in 0:keep {
+            cells.push(src.cells[i])
+        }
+    }
+    << TermRow{
+        cells: cells,
+        dirty: src.dirty,
+        wrapped: src.wrapped,
+        mark_kind: src.mark_kind,
+        mark_exit: src.mark_exit,
+        mark_dur_ms: src.mark_dur_ms
+    }
+}
+
+pub fn row_overwrite_trimmed(dst $&TermRow, src &TermRow) {
+    keep := row_storage_len(src)
+    if dst.cells.len == keep {
+        for i in 0:keep {
+            dst.cells[i] = src.cells[i]
+        }
+        dst.dirty = src.dirty
+        dst.wrapped = src.wrapped
+        dst.mark_kind = src.mark_kind
+        dst.mark_exit = src.mark_exit
+        dst.mark_dur_ms = src.mark_dur_ms
+        <<
+    }
+    $cells := []Cell{}
+    if keep > 0 {
+        cells.reserve(keep)
+        for i in 0:keep {
+            cells.push(src.cells[i])
+        }
+    }
+    dst.cells = cells
+    dst.dirty = src.dirty
+    dst.wrapped = src.wrapped
+    dst.mark_kind = src.mark_kind
+    dst.mark_exit = src.mark_exit
+    dst.mark_dur_ms = src.mark_dur_ms
+}
+
 pub fn ring_push_row_ref(r $&ScrollbackRing, src &TermRow) {
     cap := r.cap
     if cap <= 0 { << }
     r.total_pushed += 1
     if r.slots.len < cap {
-        r.slots.push(row_clone(src))
+        r.slots.push(row_clone_trimmed(src))
         r.count = r.slots.len
         <<
     }
     if r.count < cap {
         idx := (r.head + r.count) % cap
-        row_overwrite_in_place($&r.slots[idx], src)
+        row_overwrite_trimmed($&r.slots[idx], src)
         r.count += 1
         <<
     }
     h := r.head
-    row_overwrite_in_place($&r.slots[h], src)
+    row_overwrite_trimmed($&r.slots[h], src)
     r.head = (h + 1) % cap
 }
 

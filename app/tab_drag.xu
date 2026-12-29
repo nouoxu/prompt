@@ -1,0 +1,588 @@
+@prompt/app
+
+pcore #prompt/core
+plat #prompt/platform
+
+pub const DROP_NONE = 0
+pub const DROP_TAB_REORDER = 1
+pub const DROP_SPLIT_LEFT = 2
+pub const DROP_SPLIT_RIGHT = 3
+pub const DROP_SPLIT_TOP = 4
+pub const DROP_SPLIT_BOTTOM = 5
+pub const DROP_SWAP_PANE = 6
+pub const DROP_DETACH_TAB = 7
+
+pub const DRAG_SRC_TAB = 0
+pub const DRAG_SRC_PANE = 1
+
+pub struct TabDragState {
+    pub active bool
+    pub dragging bool
+    pub source_kind int
+    pub src_tab_idx int
+    pub prev_active_tab int
+    pub src_pane_id int
+    pub start_x int
+    pub start_y int
+    pub cur_x int
+    pub cur_y int
+    pub grab_off_x int
+    pub label string
+    pub drop_kind int
+    pub target_tab_idx int
+    pub target_pane_id int
+    pub drop_x int
+    pub drop_y int
+    pub drop_w int
+    pub drop_h int
+}
+
+pub fn tab_drag_empty() TabDragState {
+    << TabDragState{
+        active: false,
+        dragging: false,
+        source_kind: DRAG_SRC_TAB,
+        src_tab_idx: -1,
+        prev_active_tab: 0,
+        src_pane_id: -1,
+        start_x: 0,
+        start_y: 0,
+        cur_x: 0,
+        cur_y: 0,
+        grab_off_x: 0,
+        label: "",
+        drop_kind: DROP_NONE,
+        target_tab_idx: -1,
+        target_pane_id: -1,
+        drop_x: 0,
+        drop_y: 0,
+        drop_w: 0,
+        drop_h: 0
+    }
+}
+
+pub fn (a &PromptApp) pane_display_title(pane_id int) string {
+    pi := a.find_pane_index(pane_id)
+    if pi < 0 { << "Pane" }
+    wt := a.panes[pi].term.osc.window_title + ""
+    if wt.len > 0 && wt != "Prompt" {
+        << strip_prompt_title_and_slashes(&wt)
+    }
+    cwd_p := a.panes[pi].term.osc.cwd + ""
+    if cwd_p.len > 0 {
+        << path_basename_for_tab(&cwd_p)
+    }
+    if a.panes[pi].pty.is_external() { << "shell" }
+    << "xush"
+}
+
+fn clone_tab_ws(t &TabWorkspace) TabWorkspace {
+    $nc := []SplitNode{}
+    for i in 0:t.nodes.len { nc.push(t.nodes[i]) }
+    << TabWorkspace{
+        title: t.title + "",
+        custom_title: t.custom_title,
+        nodes: nc,
+        root_idx: t.root_idx,
+        active_pane_id: t.active_pane_id,
+        zoomed_pane_id: t.zoomed_pane_id
+    }
+}
+
+pub fn (a $&PromptApp) move_tab_to_index(src_idx int, dst_idx int) bool {
+    n := a.tabs.len
+    if n <= 1 || src_idx < 0 || src_idx >= n { << false }
+    target := pcore.clamp_i(dst_idx, 0, n - 1)
+    if target == src_idx { << false }
+    moved := clone_tab_ws(&a.tabs[src_idx])
+    $next := []TabWorkspace{}
+    for i in 0:n {
+        if i == src_idx { -> }
+        next.push(clone_tab_ws(&a.tabs[i]))
+    }
+    $final_tabs := []TabWorkspace{}
+    $inserted := false
+    for i in 0:next.len {
+        if i == target {
+            final_tabs.push(clone_tab_ws(&moved))
+            inserted = true
+        }
+        final_tabs.push(clone_tab_ws(&next[i]))
+    }
+    if !inserted {
+        final_tabs.push(clone_tab_ws(&moved))
+    }
+    a.tabs = final_tabs
+    a.active_tab = target
+    a.tab_rename_idx = -1
+    a.sync_focus_flags()
+    a.needs_full_redraw = true
+    << true
+}
+
+pub fn (a $&PromptApp) dock_tab_into_pane_split(src_ti int, dst_ti int, dst_pane_id int, drop_kind int) bool {
+    if src_ti < 0 || src_ti >= a.tabs.len || dst_ti < 0 || dst_ti >= a.tabs.len { << false }
+    vertical := drop_kind == DROP_SPLIT_LEFT || drop_kind == DROP_SPLIT_RIGHT
+    src_first := drop_kind == DROP_SPLIT_LEFT || drop_kind == DROP_SPLIT_TOP
+    if src_ti == dst_ti {
+        if a.tabs.len == 1 {
+            ok := a.split_active_pane(vertical)
+            if ok && src_first {
+                a.swap_active_pane()
+            }
+            << ok
+        }
+        << false
+    }
+    a.tabs[dst_ti].zoomed_pane_id = 0
+    dst_leaf_idx := find_leaf_node_idx(&a.tabs[dst_ti].nodes, a.tabs[dst_ti].root_idx, dst_pane_id)
+    if dst_leaf_idx < 0 { << false }
+
+    moved_active_pid := a.tabs[src_ti].active_pane_id
+    src_root := a.tabs[src_ti].root_idx
+    base_off := a.tabs[dst_ti].nodes.len
+    for si in 0:a.tabs[src_ti].nodes.len {
+        sn := a.tabs[src_ti].nodes[si]
+        if sn.is_leaf {
+            a.tabs[dst_ti].nodes.push(sn)
+        } else {
+            a.tabs[dst_ti].nodes.push(SplitNode{
+                is_leaf: false,
+                pane_id: 0,
+                vertical: sn.vertical,
+                ratio_permille: sn.ratio_permille,
+                left_idx: sn.left_idx + base_off,
+                right_idx: sn.right_idx + base_off
+            })
+        }
+    }
+    src_root_remapped := base_off + src_root
+    dst_leaf_copy := a.tabs[dst_ti].nodes[dst_leaf_idx]
+    dst_copy_idx := a.tabs[dst_ti].nodes.len
+    a.tabs[dst_ti].nodes.push(dst_leaf_copy)
+
+    li := pcore.sel_i(src_first, src_root_remapped, dst_copy_idx)
+    ri := pcore.sel_i(src_first, dst_copy_idx, src_root_remapped)
+    a.tabs[dst_ti].nodes[dst_leaf_idx] = SplitNode{
+        is_leaf: false,
+        pane_id: 0,
+        vertical: vertical,
+        ratio_permille: 500,
+        left_idx: li,
+        right_idx: ri
+    }
+    a.tabs[dst_ti].active_pane_id = moved_active_pid
+
+    $next_tabs := []TabWorkspace{}
+    for i in 0:a.tabs.len {
+        if i != src_ti { next_tabs.push(clone_tab_ws(&a.tabs[i])) }
+    }
+    new_dst_ti := pcore.sel_i(src_ti < dst_ti, dst_ti - 1, dst_ti)
+    a.tabs = next_tabs
+    a.active_tab = pcore.clamp_i(new_dst_ti, 0, a.tabs.len - 1)
+    a.tab_rename_idx = -1
+    a.sync_focus_flags()
+    a.needs_full_redraw = true
+    << true
+}
+
+pub fn (a $&PromptApp) detach_pane_to_new_tab(ti int, pane_id int, insert_idx int) bool {
+    if ti < 0 || ti >= a.tabs.len || a.tabs.len >= 12 { << false }
+    ids := a.all_tab_pane_ids(ti)
+    if ids.len < 2 { << false }
+    root_i := a.tabs[ti].root_idx
+    leaf_idx := find_leaf_node_idx(&a.tabs[ti].nodes, root_i, pane_id)
+    if leaf_idx < 0 { << false }
+    parent_idx := find_parent_of_node(&a.tabs[ti].nodes, root_i, leaf_idx)
+    if parent_idx < 0 { << false }
+
+    sib_idx := pcore.sel_i(a.tabs[ti].nodes[parent_idx].left_idx == leaf_idx,
+                           a.tabs[ti].nodes[parent_idx].right_idx,
+                           a.tabs[ti].nodes[parent_idx].left_idx)
+    sib_node := a.tabs[ti].nodes[sib_idx]
+    a.tabs[ti].nodes[parent_idx] = sib_node
+    if a.tabs[ti].zoomed_pane_id == pane_id { a.tabs[ti].zoomed_pane_id = 0 }
+    rem_ids := a.all_tab_pane_ids(ti)
+    if rem_ids.len > 0 && a.tabs[ti].active_pane_id == pane_id {
+        a.tabs[ti].active_pane_id = rem_ids[0]
+    }
+
+    new_title := a.pane_display_title(pane_id)
+    new_tab := TabWorkspace{
+        title: new_title,
+        custom_title: false,
+        nodes: [SplitNode{is_leaf: true, pane_id: pane_id, vertical: true, ratio_permille: 500, left_idx: -1, right_idx: -1}],
+        root_idx: 0,
+        active_pane_id: pane_id,
+        zoomed_pane_id: 0
+    }
+    tgt := pcore.clamp_i(insert_idx, 0, a.tabs.len)
+    $next_tabs := []TabWorkspace{}
+    $inserted := false
+    for i in 0:a.tabs.len {
+        if i == tgt {
+            next_tabs.push(clone_tab_ws(&new_tab))
+            inserted = true
+        }
+        next_tabs.push(clone_tab_ws(&a.tabs[i]))
+    }
+    if !inserted {
+        next_tabs.push(clone_tab_ws(&new_tab))
+    }
+    a.tabs = next_tabs
+    a.active_tab = tgt
+    a.tab_rename_idx = -1
+    a.sync_focus_flags()
+    a.needs_full_redraw = true
+    << true
+}
+
+pub fn (a $&PromptApp) redock_pane_in_tab(ti int, src_pid int, dst_pid int, drop_kind int) bool {
+    if ti < 0 || ti >= a.tabs.len || src_pid <= 0 || dst_pid <= 0 || src_pid == dst_pid { << false }
+    if drop_kind == DROP_SWAP_PANE {
+        root_i := a.tabs[ti].root_idx
+        l1 := find_leaf_node_idx(&a.tabs[ti].nodes, root_i, src_pid)
+        l2 := find_leaf_node_idx(&a.tabs[ti].nodes, root_i, dst_pid)
+        if l1 < 0 || l2 < 0 || l1 == l2 { << false }
+        a.tabs[ti].nodes[l1].pane_id = dst_pid
+        a.tabs[ti].nodes[l2].pane_id = src_pid
+        a.tabs[ti].active_pane_id = src_pid
+        a.sync_focus_flags()
+        a.needs_full_redraw = true
+        << true
+    }
+    if drop_kind < DROP_SPLIT_LEFT || drop_kind > DROP_SPLIT_BOTTOM { << false }
+    ids := a.all_tab_pane_ids(ti)
+    if ids.len < 2 { << false }
+    root_i := a.tabs[ti].root_idx
+    src_leaf := find_leaf_node_idx(&a.tabs[ti].nodes, root_i, src_pid)
+    src_parent := find_parent_of_node(&a.tabs[ti].nodes, root_i, src_leaf)
+    if src_leaf < 0 || src_parent < 0 { << false }
+    sib_idx := pcore.sel_i(a.tabs[ti].nodes[src_parent].left_idx == src_leaf,
+                           a.tabs[ti].nodes[src_parent].right_idx,
+                           a.tabs[ti].nodes[src_parent].left_idx)
+    sib_node := a.tabs[ti].nodes[sib_idx]
+    a.tabs[ti].nodes[src_parent] = sib_node
+
+    dst_leaf := find_leaf_node_idx(&a.tabs[ti].nodes, a.tabs[ti].root_idx, dst_pid)
+    if dst_leaf < 0 { << false }
+    vertical := drop_kind == DROP_SPLIT_LEFT || drop_kind == DROP_SPLIT_RIGHT
+    src_first := drop_kind == DROP_SPLIT_LEFT || drop_kind == DROP_SPLIT_TOP
+    dst_copy := a.tabs[ti].nodes[dst_leaf]
+    dst_copy_idx := a.tabs[ti].nodes.len
+    a.tabs[ti].nodes.push(dst_copy)
+    src_new_idx := a.tabs[ti].nodes.len
+    a.tabs[ti].nodes.push(SplitNode{is_leaf: true, pane_id: src_pid, vertical: true, ratio_permille: 500, left_idx: -1, right_idx: -1})
+    a.tabs[ti].nodes[dst_leaf] = SplitNode{
+        is_leaf: false,
+        pane_id: 0,
+        vertical: vertical,
+        ratio_permille: 500,
+        left_idx: pcore.sel_i(src_first, src_new_idx, dst_copy_idx),
+        right_idx: pcore.sel_i(src_first, dst_copy_idx, src_new_idx)
+    }
+    a.tabs[ti].zoomed_pane_id = 0
+    a.tabs[ti].active_pane_id = src_pid
+    a.sync_focus_flags()
+    a.needs_full_redraw = true
+    << true
+}
+
+pub fn begin_tab_drag(a $&PromptApp, tab_idx int, prev_tab int, px int, py int, tab_x int) {
+    lbl := a.resolved_tab_title(tab_idx)
+    a.tab_drag = TabDragState{
+        active: true,
+        dragging: false,
+        source_kind: DRAG_SRC_TAB,
+        src_tab_idx: tab_idx,
+        prev_active_tab: prev_tab,
+        src_pane_id: -1,
+        start_x: px,
+        start_y: py,
+        cur_x: px,
+        cur_y: py,
+        grab_off_x: pcore.clamp_i(px - tab_x, 10, 96),
+        label: lbl,
+        drop_kind: DROP_NONE,
+        target_tab_idx: tab_idx,
+        target_pane_id: -1,
+        drop_x: 0,
+        drop_y: 0,
+        drop_w: 0,
+        drop_h: 0
+    }
+}
+
+pub fn begin_pane_header_drag(a $&PromptApp, tab_idx int, pane_id int, px int, py int, hdr_x int) {
+    lbl := a.pane_display_title(pane_id)
+    a.tab_drag = TabDragState{
+        active: true,
+        dragging: false,
+        source_kind: DRAG_SRC_PANE,
+        src_tab_idx: tab_idx,
+        prev_active_tab: tab_idx,
+        src_pane_id: pane_id,
+        start_x: px,
+        start_y: py,
+        cur_x: px,
+        cur_y: py,
+        grab_off_x: pcore.clamp_i(px - hdr_x, 10, 96),
+        label: lbl,
+        drop_kind: DROP_NONE,
+        target_tab_idx: tab_idx,
+        target_pane_id: -1,
+        drop_x: 0,
+        drop_y: 0,
+        drop_w: 0,
+        drop_h: 0
+    }
+}
+
+pub fn cancel_tab_drag(a $&PromptApp) bool {
+    if !a.tab_drag.active { << false }
+    if a.tab_drag.source_kind == DRAG_SRC_TAB && a.tab_drag.src_tab_idx >= 0 && a.tab_drag.src_tab_idx < a.tabs.len {
+        a.active_tab = a.tab_drag.src_tab_idx
+        a.sync_focus_flags()
+    }
+    a.tab_drag = tab_drag_empty()
+    a.needs_full_redraw = true
+    << true
+}
+
+fn tab_bar_band_for_drag(a &PromptApp, out_y $&int, out_h $&int, out_start_x $&int) bool {
+    if a.cfg.chrome_style == pcore.CHROME_COMPACT {
+        *out_y = 0
+        *out_h = pcore.TITLEBAR_H
+        *out_start_x = pcore.sel_i(plat.platform_has_left_controls(), 84, 12)
+        << true
+    }
+    if a.is_tabbar_visible() {
+        *out_y = pcore.sel_i(a.cfg.tab_bar_mode == pcore.TABBAR_BOTTOM,
+                             a.height - pcore.sel_i(a.is_statusbar_visible(), pcore.STATUSBAR_H, 0) - pcore.TABBAR_H,
+                             pcore.TITLEBAR_H)
+        *out_h = pcore.TABBAR_H
+        *out_start_x = 8
+        << true
+    }
+    // Even if auto-hidden with 1 tab, allow dragging a split-pane header into the top chrome edge to detach!
+    if a.cfg.chrome_style == pcore.CHROME_FULL && a.cfg.tab_bar_mode == pcore.TABBAR_AUTO {
+        *out_y = pcore.TITLEBAR_H - 10
+        *out_h = 28
+        *out_start_x = 8
+        << true
+    }
+    *out_y = 0
+    *out_h = 0
+    *out_start_x = 8
+    << false
+}
+
+fn compute_tab_insert_slot(a $&PromptApp, px int, start_x int, out_line_x $&int) int {
+    ensure_tab_hit_boxes(a, start_x)
+    n := a.tab_hit_xs.len
+    if n == 0 {
+        *out_line_x = start_x
+        << 0
+    }
+    for i in 0:n {
+        mid := a.tab_hit_xs[i] + a.tab_hit_ws[i] / 2
+        if px < mid {
+            *out_line_x = pcore.max_i(start_x - 2, a.tab_hit_xs[i] - 2)
+            << i
+        }
+    }
+    last := n - 1
+    *out_line_x = a.tab_hit_xs[last] + a.tab_hit_ws[last] + 2
+    << n
+}
+
+fn compute_split_drop_zone(px int, py int, rx int, ry int, rw int, rh int, allow_swap bool, out_x $&int, out_y $&int, out_w $&int, out_h $&int) int {
+    ew := pcore.max_i(24, (rw * 28) / 100)
+    eh := pcore.max_i(24, (rh * 28) / 100)
+    dl := px - rx
+    dr := (rx + rw) - px
+    dt := py - ry
+    db := (ry + rh) - py
+    if dl <= ew && dl <= dt && dl <= db {
+        *out_x = rx
+        *out_y = ry
+        *out_w = rw / 2
+        *out_h = rh
+        << DROP_SPLIT_LEFT
+    }
+    if dr <= ew && dr <= dt && dr <= db {
+        *out_x = rx + rw / 2
+        *out_y = ry
+        *out_w = rw - rw / 2
+        *out_h = rh
+        << DROP_SPLIT_RIGHT
+    }
+    if dt <= eh {
+        *out_x = rx
+        *out_y = ry
+        *out_w = rw
+        *out_h = rh / 2
+        << DROP_SPLIT_TOP
+    }
+    if db <= eh {
+        *out_x = rx
+        *out_y = ry + rh / 2
+        *out_w = rw
+        *out_h = rh - rh / 2
+        << DROP_SPLIT_BOTTOM
+    }
+    if allow_swap {
+        *out_x = rx
+        *out_y = ry
+        *out_w = rw
+        *out_h = rh
+        << DROP_SWAP_PANE
+    }
+    *out_x = rx + rw / 2
+    *out_y = ry
+    *out_w = rw - rw / 2
+    *out_h = rh
+    << DROP_SPLIT_RIGHT
+}
+
+pub fn update_tab_drag_target(a $&PromptApp, px int, py int, cell_w int, cell_h int) {
+    a.tab_drag.cur_x = px
+    a.tab_drag.cur_y = py
+    if !a.tab_drag.dragging {
+        dx := pcore.sel_i(px >= a.tab_drag.start_x, px - a.tab_drag.start_x, a.tab_drag.start_x - px)
+        dy := pcore.sel_i(py >= a.tab_drag.start_y, py - a.tab_drag.start_y, a.tab_drag.start_y - py)
+        if dx + dy < 6 { << }
+        a.tab_drag.dragging = true
+        a.want_window_drag = false
+    }
+
+    $tb_y := 0
+    $tb_h := 0
+    $tb_sx := 8
+    has_tb := tab_bar_band_for_drag(a, $&tb_y, $&tb_h, $&tb_sx)
+    if has_tb && py >= tb_y - 14 && py <= tb_y + tb_h + 14 {
+        if a.tab_drag.source_kind == DRAG_SRC_TAB && a.tab_drag.src_tab_idx >= 0 && a.tab_drag.src_tab_idx < a.tabs.len {
+            if a.active_tab != a.tab_drag.src_tab_idx {
+                a.active_tab = a.tab_drag.src_tab_idx
+                a.sync_focus_flags()
+                a.layout_cells(a.width, a.height, cell_w, cell_h)
+            }
+        }
+        $line_x := tb_sx
+        ins := compute_tab_insert_slot(a, px, tb_sx, $&line_x)
+        a.tab_drag.drop_kind = pcore.sel_i(a.tab_drag.source_kind == DRAG_SRC_PANE, DROP_DETACH_TAB, DROP_TAB_REORDER)
+        a.tab_drag.target_tab_idx = ins
+        a.tab_drag.target_pane_id = -1
+        a.tab_drag.drop_x = line_x
+        a.tab_drag.drop_y = pcore.max_i(2, tb_y + 2)
+        a.tab_drag.drop_w = 3
+        a.tab_drag.drop_h = pcore.max_i(20, tb_h - 4)
+        a.needs_full_redraw = true
+        <<
+    }
+
+    top_y := a.chrome_top_height()
+    bot_y := a.height - a.chrome_bottom_height()
+    body_right := pcore.sel_i(a.is_toolbelt_visible(), a.width - TOOLBELT_W, a.width)
+    if py < top_y || py >= bot_y || px < 0 || px >= body_right || a.tabs.len == 0 {
+        a.tab_drag.drop_kind = DROP_NONE
+        a.needs_full_redraw = true
+        <<
+    }
+
+    $tgt_ti := a.active_tab
+    if a.tab_drag.source_kind == DRAG_SRC_TAB && a.tabs.len >= 2 {
+        src_ti := a.tab_drag.src_tab_idx
+        prev := a.tab_drag.prev_active_tab
+        if prev >= 0 && prev < a.tabs.len && prev != src_ti { tgt_ti = prev }
+        else { tgt_ti = pcore.sel_i(src_ti > 0, src_ti - 1, 1) }
+        if a.active_tab != tgt_ti {
+            a.active_tab = tgt_ti
+            a.sync_focus_flags()
+            a.layout_cells(a.width, a.height, cell_w, cell_h)
+        }
+    }
+
+    ids := a.visible_tab_pane_ids(tgt_ti)
+    has_hdr := ids.len > 1 && a.tabs[tgt_ti].zoomed_pane_id == 0
+    for i in 0:ids.len {
+        pid := ids[i]
+        pi := a.find_pane_index(pid)
+        if pi < 0 { -> }
+        rx := a.panes[pi].x
+        ry := pcore.sel_i(has_hdr, a.panes[pi].y - PANE_HDR_H, a.panes[pi].y)
+        rw := a.panes[pi].w
+        rh := pcore.sel_i(has_hdr, a.panes[pi].h + PANE_HDR_H, a.panes[pi].h)
+        if rect_contains(px, py, rx, ry, rw, rh) {
+            if a.tab_drag.source_kind == DRAG_SRC_PANE && pid == a.tab_drag.src_pane_id {
+                a.tab_drag.drop_kind = DROP_NONE
+                a.tab_drag.target_pane_id = pid
+                a.needs_full_redraw = true
+                <<
+            }
+            $zx := 0
+            $zy := 0
+            $zw := 0
+            $zh := 0
+            allow_swap := a.tab_drag.source_kind == DRAG_SRC_PANE
+            dk := compute_split_drop_zone(px, py, rx, ry, rw, rh, allow_swap, $&zx, $&zy, $&zw, $&zh)
+            a.tab_drag.drop_kind = dk
+            a.tab_drag.target_tab_idx = tgt_ti
+            a.tab_drag.target_pane_id = pid
+            a.tab_drag.drop_x = zx
+            a.tab_drag.drop_y = zy
+            a.tab_drag.drop_w = zw
+            a.tab_drag.drop_h = zh
+            a.needs_full_redraw = true
+            <<
+        }
+    }
+    a.tab_drag.drop_kind = DROP_NONE
+    a.needs_full_redraw = true
+}
+
+pub fn commit_tab_drag(a $&PromptApp, px int, py int, cell_w int, cell_h int) bool {
+    if !a.tab_drag.active { << false }
+    if a.tab_drag.dragging {
+        update_tab_drag_target(a, px, py, cell_w, cell_h)
+    }
+    dragging := a.tab_drag.dragging
+    drop_kind := a.tab_drag.drop_kind
+    source_kind := a.tab_drag.source_kind
+    src_tab_idx := a.tab_drag.src_tab_idx
+    target_tab_idx := a.tab_drag.target_tab_idx
+    src_pane_id := a.tab_drag.src_pane_id
+    target_pane_id := a.tab_drag.target_pane_id
+    a.tab_drag = tab_drag_empty()
+    if !dragging {
+        a.needs_full_redraw = true
+        << true
+    }
+    if drop_kind == DROP_TAB_REORDER {
+        $dst := target_tab_idx
+        if dst > src_tab_idx { dst -= 1 }
+        _ := a.move_tab_to_index(src_tab_idx, dst)
+        a.needs_full_redraw = true
+        << true
+    }
+    if drop_kind == DROP_DETACH_TAB {
+        _ := a.detach_pane_to_new_tab(src_tab_idx, src_pane_id, target_tab_idx)
+        a.needs_full_redraw = true
+        << true
+    }
+    if drop_kind >= DROP_SPLIT_LEFT && drop_kind <= DROP_SWAP_PANE {
+        if source_kind == DRAG_SRC_TAB {
+            _ := a.dock_tab_into_pane_split(src_tab_idx, target_tab_idx, target_pane_id, drop_kind)
+        } else {
+            _ := a.redock_pane_in_tab(src_tab_idx, src_pane_id, target_pane_id, drop_kind)
+        }
+        a.needs_full_redraw = true
+        << true
+    }
+    if source_kind == DRAG_SRC_TAB && src_tab_idx >= 0 && src_tab_idx < a.tabs.len {
+        a.active_tab = src_tab_idx
+        a.sync_focus_flags()
+    }
+    a.needs_full_redraw = true
+    << true
+}

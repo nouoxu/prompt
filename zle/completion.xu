@@ -1,0 +1,65 @@
+@prompt/zle
+
+pcore #prompt/core
+pcomp #prompt/comp
+#strings
+
+// In-place Tab / Shift+Tab completion menu cycling without emitting newline dumps.
+
+pub fn (z $&ZleSession) reset_completion() {
+    z.comp_active = false
+    z.comp_replace_start = 0
+    z.comp_tail = ""
+    z.comp_candidates = []string{}
+    z.comp_idx = 0
+}
+
+pub fn (z $&ZleSession) handle_tab_completion(backward bool) string {
+    if z.comp_active && z.comp_candidates.len > 0 {
+        n := z.comp_candidates.len
+        if n <= 0 { << "" }
+        z.comp_idx = (z.comp_idx + n + pcore.sel_i(backward, -1, 1)) % n
+        cand := z.comp_candidates[z.comp_idx] + ""
+        rstart := pcore.clamp_i(z.comp_replace_start, 0, z.line.len)
+        z.line = (&z.line)[0:rstart] + cand + z.comp_tail
+        z.cursor = rstart + cand.len
+        z.hist_browsing = false
+        << z.redraw_input(false)
+    }
+
+    if strings.trim_space(&z.line).len == 0 {
+        << ""
+    }
+
+    cr := pcomp.complete_line(&z.env, &z.line, z.cursor)
+    if cr.candidates.len == 0 {
+        << ""
+    }
+    if cr.candidates.len == 1 {
+        if cr.common_suffix.len > 0 {
+            suf := cr.common_suffix + ""
+            << z.insert_str_at_cursor(&suf)
+        }
+        << ""
+    }
+    if cr.common_suffix.len > 0 {
+        suf := cr.common_suffix + ""
+        << z.insert_str_at_cursor(&suf)
+    }
+
+    z.comp_active = true
+    z.comp_replace_start = pcore.clamp_i(cr.replace_start, 0, z.line.len)
+    z.comp_tail = (&z.line)[pcore.clamp_i(z.cursor, 0, z.line.len) : z.line.len]
+    $cands := []string{}
+    cands.reserve(cr.candidates.len)
+    for ci in 0:cr.candidates.len {
+        cands.push(cr.candidates[ci] + "")
+    }
+    z.comp_candidates = cands
+    z.comp_idx = pcore.sel_i(backward, cr.candidates.len - 1, 0)
+    cand := z.comp_candidates[z.comp_idx] + ""
+    z.line = (&z.line)[0 : z.comp_replace_start] + cand + z.comp_tail
+    z.cursor = z.comp_replace_start + cand.len
+    z.hist_browsing = false
+    << z.redraw_input(false)
+}

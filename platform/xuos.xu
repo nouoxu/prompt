@@ -141,6 +141,11 @@ pub fn platform_gpu_status() string { << "xuos-vmo" }
 
 pub fn platform_sleep_ms(ms int) { xuos_sleep_ms(ms) }
 
+pub fn host_desktop_set_titlebar_drag(h $&HostDesktopWindow, enable bool) {
+    _ := h
+    _ := enable
+}
+
 pub fn host_desktop_set_option_as_meta(h $&HostDesktopWindow, on bool) {
     _ := h
     _ := on

@@ -175,9 +175,18 @@ pub fn render_toolbelt(raster $&plat.SwRaster, fonts $&prend.FontContext, app &P
     if !toolbelt_bounds(app, $&tx, $&ty, $&tw, $&th_h) { << }
     th := &app.theme
 
-    raster.fill_rect(tx, ty, tw, th_h, th.elevated_bg)
+    $c_alpha := 255
+    if app.cfg.background_opacity_pct < 100 {
+        c_alpha = pcore.clamp_i((app.cfg.background_opacity_pct * 255) / 100 + 36, 72, 255)
+    }
+    if c_alpha < 255 {
+        raster.fill_rect_rgba(tx, ty, tw, th_h, th.elevated_bg, c_alpha)
+    } else {
+        raster.fill_rect(tx, ty, tw, th_h, th.elevated_bg)
+    }
     raster.fill_rect(tx, ty, 1, th_h, th.border_rgb)
-    raster.fill_rect(tx + 1, ty, tw - 1, 30, th.surface_bg)
+    hdr_bg := pcore.sel_i(th.is_dark, th.surface_bg, pcore.blend_rgb(0x000000, th.elevated_bg, 10))
+    raster.fill_rect(tx + 1, ty, tw - 1, 30, hdr_bg)
     raster.fill_rect(tx + 1, ty + 29, tw - 1, 1, th.border_rgb)
     _ := fonts.draw_ui_icon(raster, tx + 9, ty + 5, 16, 20, 12.0, ICON_DASHBOARD, th.accent_rgb, 248)
     ttl := pi18n.tr(app.locale, "tb_title")
@@ -186,15 +195,19 @@ pub fn render_toolbelt(raster $&plat.SwRaster, fonts $&prend.FontContext, app &P
     cls_hov := rect_contains(app.hover_x, app.hover_y, tx + tw - 26, ty + 5, 20, 20)
     draw_chrome_icon_btn(raster, fonts, th, tx + tw - 26, ty + 5, 20, 20, false, cls_hov, ICON_CLOSE, 10.5)
 
-    // Segmented pill track for toolbelt tabs
-    raster.fill_round_rect(tx + 7, ty + 33, tw - 14, 28, 6, th.canvas_bg)
-    raster.draw_round_border(tx + 7, ty + 33, tw - 14, 28, 6, th.border_rgb)
-    pw := (tw - 24) / 3
+    // Segmented pill track for toolbelt tabs (symmetric padding)
+    track_w := tw - 14
+    raster.fill_round_rect(tx + 7, ty + 33, track_w, 28, 6, th.canvas_bg)
+    raster.draw_round_border(tx + 7, ty + 33, track_w, 28, 6, th.border_rgb)
+    inner_w := track_w - 4
+    base_pw := (inner_w - 4) / 3
     t_icons := [ICON_BOOKMARK, ICON_PASTE, ICON_BOLT]
     t_lbls := [pi18n.tr(app.locale, "tb_marks"), pi18n.tr(app.locale, "tb_paste"), pi18n.tr(app.locale, "tb_actions")]
+    $sx := tx + 9
     for i in 0:3 {
-        px := tx + 9 + i * (pw + 3)
-        ui_seg_tab(raster, fonts, th, app.hover_x, app.hover_y, px, ty + 35, pw, 24, app.toolbelt_tab == i, t_icons[i], t_lbls[i])
+        pw := pcore.sel_i(i == 2, (tx + 9 + inner_w) - sx, base_pw)
+        ui_seg_tab(raster, fonts, th, app.hover_x, app.hover_y, sx, ty + 35, pw, 24, app.toolbelt_tab == i, t_icons[i], t_lbls[i])
+        sx += pw + 2
     }
 
     list_y := ty + 68
@@ -224,15 +237,12 @@ pub fn handle_toolbelt_click(app $&PromptApp, px int, py int) bool {
         << true
     }
     if py >= ty + 34 && py <= ty + 60 {
-        pw := (tw - 24) / 3
-        step := pw + 4
-        if step > 0 {
-            ti := (px - (tx + 8)) / step
-            if ti >= 0 && ti < 3 {
-                app.toolbelt_tab = ti
-                app.toolbelt_scroll = 0
-                app.needs_full_redraw = true
-            }
+        inner_w := tw - 18
+        if inner_w > 0 && px >= tx + 9 && px < tx + 9 + inner_w {
+            ti := pcore.clamp_i(((px - (tx + 9)) * 3) / inner_w, 0, 2)
+            app.toolbelt_tab = ti
+            app.toolbelt_scroll = 0
+            app.needs_full_redraw = true
         }
         << true
     }

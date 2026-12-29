@@ -16,31 +16,37 @@ const PR_GPU_ST_D3D12 = 3
 
 const PR_MSL_VERT = "#include <metal_stdlib>\nusing namespace metal;\nstruct VsOut { float4 pos [[position]]; float2 uv; };\nvertex VsOut pr_vs_main(uint vid [[vertex_id]]) {\n    VsOut o;\n    float2 p = float2((vid == 1u) ? 3.0 : -1.0, (vid == 2u) ? -3.0 : 1.0);\n    o.pos = float4(p, 0.0, 1.0);\n    o.uv = float2((p.x + 1.0) * 0.5, (1.0 - p.y) * 0.5);\n    return o;\n}\n"
 
-const PR_MSL_FRAG = "#include <metal_stdlib>\nusing namespace metal;\nstruct VsOut { float4 pos [[position]]; float2 uv; };\nfragment float4 pr_fs_main(VsOut in [[stage_in]], texture2d<float> tex [[texture(0)]], sampler smp [[sampler(0)]]) {\n    return tex.sample(smp, in.uv);\n}\n"
+const PR_MSL_FRAG = "#include <metal_stdlib>\nusing namespace metal;\nstruct VsOut { float4 pos [[position]]; float2 uv; };\nstruct FrameParams { uint width; uint height; uint pad0; uint pad1; };\nfragment float4 pr_fs_main(VsOut in [[stage_in]], constant FrameParams &p [[buffer(0)]], const device uint *pixels [[buffer(1)]]) {\n    uint x = min(uint(max(in.uv.x, 0.0f) * float(p.width)), p.width - 1u);\n    uint y = min(uint(max(in.uv.y, 0.0f) * float(p.height)), p.height - 1u);\n    uint px = pixels[y * p.width + x];\n    float a = float((px >> 24u) & 255u) * (1.0f / 255.0f);\n    float r = float((px >> 16u) & 255u) * (1.0f / 255.0f);\n    float g = float((px >> 8u) & 255u) * (1.0f / 255.0f);\n    float b = float(px & 255u) * (1.0f / 255.0f);\n    return float4(r * a, g * a, b * a, a);\n}\n"
 
 pub struct HostGpuPresenter {
     pub active bool
     pub backend string
-    pub tex_w int
-    pub tex_h int
+    pub buf_w int
+    pub buf_h int
+    pub buf_ptr c_ptr
+    pub buf_valid bool
+    pub uniform_bytes []u8
     pub devs []gpu.Device
     pub surfs []gpu.Surface
     pub pipes []gpu.GraphicsPipeline
-    pub texs []gpu.Texture
-    pub smps []gpu.Sampler
+    pub bufs []gpu.Buffer
+    pub last_fences []gpu.Fence
 }
 
 pub fn host_gpu_presenter_empty() HostGpuPresenter {
     << HostGpuPresenter{
         active: false,
         backend: "sw-fallback",
-        tex_w: 0,
-        tex_h: 0,
+        buf_w: 0,
+        buf_h: 0,
+        buf_ptr: ffi.null(),
+        buf_valid: false,
+        uniform_bytes: []u8{},
         devs: []gpu.Device{},
         surfs: []gpu.Surface{},
         pipes: []gpu.GraphicsPipeline{},
-        texs: []gpu.Texture{},
-        smps: []gpu.Sampler{}
+        bufs: []gpu.Buffer{},
+        last_fences: []gpu.Fence{}
     }
 }
 
@@ -91,31 +97,55 @@ fn pr_str_bytes(s &string) []u8 {
     << out
 }
 
-fn pr_gpu_close_tex(p $&HostGpuPresenter) {
-    if p.texs.len > 0 {
-        t := $&p.texs[0]
-        _ := t.close() >>> (err) { << }
+fn pr_gpu_wait_last_fence(p $&HostGpuPresenter) {
+    if p.last_fences.len > 0 {
+        fn0 := $&p.last_fences[0]
+        _ := fn0.wait() >>> (err) { << }
+        _ := fn0.close() >>> (err) { << }
     }
-    p.texs = []gpu.Texture{}
-    p.tex_w = 0
-    p.tex_h = 0
+    p.last_fences = []gpu.Fence{}
+}
+
+fn pr_gpu_close_buf(p $&HostGpuPresenter) {
+    pr_gpu_wait_last_fence(p)
+    if p.bufs.len > 0 {
+        b0 := $&p.bufs[0]
+        _ := b0.close() >>> (err) { << }
+    }
+    p.bufs = []gpu.Buffer{}
+    p.buf_ptr = ffi.null()
+    p.buf_w = 0
+    p.buf_h = 0
+    p.buf_valid = false
+}
+
+fn pr_write_u32_le_buf(out $&[]u8, off int, v int) {
+    out[off] = u8(v & 255)
+    out[off + 1] = u8((v >> 8) & 255)
+    out[off + 2] = u8((v >> 16) & 255)
+    out[off + 3] = u8((v >> 24) & 255)
+}
+
+fn pr_make_frame_uniform(w int, h int) []u8 {
+    $u := []u8{}
+    u.resize_zero(16)
+    pr_write_u32_le_buf($&u, 0, w)
+    pr_write_u32_le_buf($&u, 4, h)
+    << u
 }
 
 pub fn host_gpu_close(p $&HostGpuPresenter) {
     p.active = false
     p.backend = "sw-fallback"
     pr_gpu_set_status_code(PR_GPU_ST_SW)
+    pr_gpu_wait_last_fence(p)
     if p.pipes.len > 0 {
         gp := $&p.pipes[0]
         _ := gp.close() >>> (err) { << }
     }
     p.pipes = []gpu.GraphicsPipeline{}
-    pr_gpu_close_tex(p)
-    if p.smps.len > 0 {
-        sm := $&p.smps[0]
-        _ := sm.close() >>> (err) { << }
-    }
-    p.smps = []gpu.Sampler{}
+    pr_gpu_close_buf(p)
+    p.uniform_bytes = []u8{}
     if p.surfs.len > 0 {
         sf := $&p.surfs[0]
         _ := sf.close() >>> (err) { << }
@@ -146,7 +176,15 @@ pub fn host_gpu_init(p $&HostGpuPresenter, win &window.Window) bool {
         << false
     }
     v_desc := gpu.ShaderDesc{stage: gpu.VERTEX, format: gpu.SHADER_MSL, entrypoint: "pr_vs_main", samplers: 0, uniform_sizes: []int{}}
-    f_desc := gpu.ShaderDesc{stage: gpu.FRAGMENT, format: gpu.SHADER_MSL, entrypoint: "pr_fs_main", samplers: 1, uniform_sizes: []int{}}
+    f_desc := gpu.ShaderResourcesDesc{
+        stage: gpu.FRAGMENT,
+        format: gpu.SHADER_MSL,
+        entrypoint: "pr_fs_main",
+        samplers: 0,
+        storage_textures: 0,
+        storage_buffers: 1,
+        uniform_sizes: [16]
+    }
     v_src := pr_str_bytes(&PR_MSL_VERT)
     f_src := pr_str_bytes(&PR_MSL_FRAG)
     $vs := dev.shader(&v_desc, &v_src) >>> (err) {
@@ -154,7 +192,7 @@ pub fn host_gpu_init(p $&HostGpuPresenter, win &window.Window) bool {
         _ := dev.close() >>> (e2) { << false }
         << false
     }
-    $fs := dev.shader(&f_desc, &f_src) >>> (err) {
+    $fs := dev.shader_with_resources(&f_desc, &f_src) >>> (err) {
         _ := vs.close() >>> (e0) { << false }
         _ := surf.close() >>> (e1) { << false }
         _ := dev.close() >>> (e2) { << false }
@@ -170,46 +208,67 @@ pub fn host_gpu_init(p $&HostGpuPresenter, win &window.Window) bool {
     }
     _ := fs.close() >>> (e0) { << false }
     _ := vs.close() >>> (e1) { << false }
-    smp := dev.sampler(gpu.sampler_defaults()) >>> (err) {
-        $gp_d := pipe
-        _ := gp_d.close() >>> (e0) { << false }
-        _ := surf.close() >>> (e1) { << false }
-        _ := dev.close() >>> (e2) { << false }
-        << false
-    }
     p.devs = [dev]
     p.surfs = [surf]
     p.pipes = [pipe]
-    p.smps = [smp]
+    p.bufs = []gpu.Buffer{}
+    p.last_fences = []gpu.Fence{}
+    p.buf_ptr = ffi.null()
+    p.buf_w = 0
+    p.buf_h = 0
+    p.buf_valid = false
+    p.uniform_bytes = pr_make_frame_uniform(1, 1)
     p.active = true
     p.backend = "metal"
     pr_gpu_set_status_code(PR_GPU_ST_METAL)
     << true
 }
 
-pub fn host_gpu_present_rgba(p $&HostGpuPresenter, rgba &[]u8, pw int, ph int) bool {
-    if !p.active || pw <= 0 || ph <= 0 || rgba.len != pw * ph * 4 { << false }
-    if p.devs.len == 0 || p.surfs.len == 0 || p.pipes.len == 0 || p.smps.len == 0 { << false }
-    if p.texs.len == 0 || p.tex_w != pw || p.tex_h != ph {
-        pr_gpu_close_tex(p)
-        tdesc := gpu.Texture2DDesc{
-            format: layout.RGBA8_UNORM,
-            width: pw,
-            height: ph,
-            levels: 1,
-            usage: gpu.TEXTURE_SAMPLED
-        }
-        tex := p.devs[0].texture_2d(tdesc) >>> (err) {
+pub fn host_gpu_present_raster(p $&HostGpuPresenter, raster $&SwRaster, src_y0 int, src_y1 int) bool {
+    sw := raster.width
+    sh := raster.height
+    if !p.active || sw <= 0 || sh <= 0 { << false }
+    if p.devs.len == 0 || p.surfs.len == 0 || p.pipes.len == 0 { << false }
+    pr_gpu_wait_last_fence(p)
+    if p.bufs.len == 0 || p.buf_w != sw || p.buf_h != sh {
+        pr_gpu_close_buf(p)
+        $buf := p.devs[0].buffer(sw * sh * 4, gpu.BUFFER_GRAPHICS_STORAGE_READ) >>> (err) {
             host_gpu_close(p)
             << false
         }
-        p.texs = [tex]
-        p.tex_w = pw
-        p.tex_h = ph
+        $sptr := ffi.null()
+        unsafe {
+            sptr = p.devs[0].buffer_shared_ptr(&buf)
+        }
+        if ffi.is_null(sptr) {
+            _ := buf.close() >>> (e0) { << false }
+            host_gpu_close(p)
+            << false
+        }
+        p.bufs = [buf]
+        p.buf_ptr = sptr
+        p.buf_w = sw
+        p.buf_h = sh
+        p.buf_valid = false
+        p.uniform_bytes = pr_make_frame_uniform(sw, sh)
     }
-    _ := p.devs[0].upload_texture(&p.texs[0], 0, rgba) >>> (err) {
-        host_gpu_close(p)
-        << false
+    $y0 := 0
+    $y1 := sh
+    if p.buf_valid {
+        y0 = src_y0
+        y1 = src_y1
+        if y0 < 0 { y0 = 0 }
+        if y1 > sh { y1 = sh }
+    }
+    if y1 > y0 {
+        src_ptr := raster.pix_ptr() as c_ptr
+        if ffi.is_null(src_ptr) { << false }
+        byte_off := y0 * sw * 4
+        byte_len := (y1 - y0) * sw * 4
+        unsafe {
+            ffi.memcpy(ffi.offset(p.buf_ptr, byte_off), ffi.offset(src_ptr, byte_off), byte_len)
+        }
+        p.buf_valid = true
     }
     $frame := p.surfs[0].acquire() >>> (err) {
         host_gpu_close(p)
@@ -234,7 +293,13 @@ pub fn host_gpu_present_rgba(p $&HostGpuPresenter, rgba &[]u8, pw int, ph int) b
         }
     }
     if ok {
-        _ := pass.sampler(gpu.FRAGMENT, 0, &p.texs[0], &p.smps[0]) >>> (err) {
+        _ := pass.uniform(gpu.FRAGMENT, 0, &p.uniform_bytes) >>> (err) {
+            ok = false
+            << false
+        }
+    }
+    if ok {
+        _ := pass.storage_buffer(gpu.FRAGMENT, 0, &p.bufs[0]) >>> (err) {
             ok = false
             << false
         }
@@ -254,10 +319,121 @@ pub fn host_gpu_present_rgba(p $&HostGpuPresenter, rgba &[]u8, pw int, ph int) b
         host_gpu_close(p)
         << false
     }
-    _ := frame.present() >>> (err) {
+    fen := frame.present() >>> (err) {
         _ := frame.close() >>> (e0) { << false }
         host_gpu_close(p)
         << false
     }
+    p.last_fences = [fen]
+    _ := frame.close() >>> (e0) { << false }
     << true
+}
+
+pub fn host_gpu_headless_self_test() bool {
+    opts := gpu.headless_options(gpu.AUTO, gpu.SHADER_MSL)
+    if !gpu.is_headless_available(opts) { << true }
+    $dev := gpu.open_headless(opts) >>> (err) { << false }
+    v_desc := gpu.ShaderDesc{stage: gpu.VERTEX, format: gpu.SHADER_MSL, entrypoint: "pr_vs_main", samplers: 0, uniform_sizes: []int{}}
+    f_desc := gpu.ShaderResourcesDesc{
+        stage: gpu.FRAGMENT,
+        format: gpu.SHADER_MSL,
+        entrypoint: "pr_fs_main",
+        samplers: 0,
+        storage_textures: 0,
+        storage_buffers: 1,
+        uniform_sizes: [16]
+    }
+    v_src := pr_str_bytes(&PR_MSL_VERT)
+    f_src := pr_str_bytes(&PR_MSL_FRAG)
+    $vs := dev.shader(&v_desc, &v_src) >>> (err) {
+        _ := dev.close() >>> (e1) { << false }
+        << false
+    }
+    $fs := dev.shader_with_resources(&f_desc, &f_src) >>> (err) {
+        _ := vs.close() >>> (e0) { << false }
+        _ := dev.close() >>> (e1) { << false }
+        << false
+    }
+    pdesc := gpu.pipeline_defaults(layout.RGBA8_UNORM)
+    $pipe := dev.graphics_pipeline(&vs, &fs, &pdesc) >>> (err) {
+        _ := fs.close() >>> (e0) { << false }
+        _ := vs.close() >>> (e1) { << false }
+        _ := dev.close() >>> (e2) { << false }
+        << false
+    }
+    _ := fs.close() >>> (e0) { << false }
+    _ := vs.close() >>> (e1) { << false }
+    w := 2
+    h := 2
+    $sbuf := dev.buffer(w * h * 4, gpu.BUFFER_GRAPHICS_STORAGE_READ) >>> (err) {
+        _ := pipe.close() >>> (e0) { << false }
+        _ := dev.close() >>> (e1) { << false }
+        << false
+    }
+    $tex := dev.texture_2d(gpu.Texture2DDesc{format: layout.RGBA8_UNORM, width: w, height: h, levels: 1, usage: gpu.TEXTURE_COLOR_TARGET}) >>> (err) {
+        _ := sbuf.close() >>> (e0) { << false }
+        _ := pipe.close() >>> (e1) { << false }
+        _ := dev.close() >>> (e2) { << false }
+        << false
+    }
+    src_px := [u32(0xFFFF0000), u32(0xFF00FF00), u32(0xFF0000FF), u32(0x80FFFFFF)]
+    $sptr := ffi.null()
+    unsafe {
+        sptr = dev.buffer_shared_ptr(&sbuf)
+        if !ffi.is_null(sptr) {
+            for i in 0:4 {
+                ffi.write_u32(sptr, i * 4, src_px[i])
+            }
+        }
+    }
+    if ffi.is_null(sptr) {
+        _ := tex.close() >>> (e0) { << false }
+        _ := sbuf.close() >>> (e1) { << false }
+        _ := pipe.close() >>> (e2) { << false }
+        _ := dev.close() >>> (e3) { << false }
+        << false
+    }
+    ub := pr_make_frame_uniform(w, h)
+    $enc := dev.command_encoder() >>> (err) {
+        _ := tex.close() >>> (e0) { << false }
+        _ := sbuf.close() >>> (e1) { << false }
+        _ := pipe.close() >>> (e2) { << false }
+        _ := dev.close() >>> (e3) { << false }
+        << false
+    }
+    tv := tex.view(0) >>> (err) { << false }
+    ca := gpu.ColorAttachment{view: tv, load: gpu.CLEAR, store: gpu.STORE, clear: gpu.Color{r: 0.0, g: 0.0, b: 0.0, a: 0.0}}
+    $pass := enc.begin_render(ca, gpu.no_depth()) >>> (err) {
+        _ := enc.close() >>> (e0) { << false }
+        _ := tex.close() >>> (e1) { << false }
+        _ := sbuf.close() >>> (e2) { << false }
+        _ := pipe.close() >>> (e3) { << false }
+        _ := dev.close() >>> (e4) { << false }
+        << false
+    }
+    _ := pass.pipeline(&pipe) >>> (err) { << false }
+    _ := pass.viewport(0, 0, w, h) >>> (err) { << false }
+    _ := pass.uniform(gpu.FRAGMENT, 0, &ub) >>> (err) { << false }
+    _ := pass.storage_buffer(gpu.FRAGMENT, 0, &sbuf) >>> (err) { << false }
+    _ := pass.draw(3, 0, 1, 0) >>> (err) { << false }
+    _ := pass.end() >>> (err) { << false }
+    $fen := enc.submit() >>> (err) { << false }
+    _ := fen.wait() >>> (err) { << false }
+    _ := fen.close() >>> (err) { << false }
+    $rb := dev.download_texture(&tex, 0) >>> (err) { << false }
+    _ := rb.wait() >>> (err) { << false }
+    $out := []u8{}
+    out.resize_zero(w * h * 4)
+    _ := rb.read($&out) >>> (err) { << false }
+    _ := rb.close() >>> (err) { << false }
+    _ := tex.close() >>> (err) { << false }
+    _ := sbuf.close() >>> (err) { << false }
+    _ := pipe.close() >>> (err) { << false }
+    _ := dev.close() >>> (err) { << false }
+    ok0 := int(out[0]) == 255 && int(out[1]) == 0 && int(out[2]) == 0 && int(out[3]) == 255
+    ok1 := int(out[4]) == 0 && int(out[5]) == 255 && int(out[6]) == 0 && int(out[7]) == 255
+    ok2 := int(out[8]) == 0 && int(out[9]) == 0 && int(out[10]) == 255 && int(out[11]) == 255
+    a3 := int(out[15])
+    ok3 := int(out[12]) >= 126 && int(out[12]) <= 130 && int(out[13]) >= 126 && int(out[13]) <= 130 && int(out[14]) >= 126 && int(out[14]) <= 130 && a3 >= 127 && a3 <= 129
+    << ok0 && ok1 && ok2 && ok3
 }

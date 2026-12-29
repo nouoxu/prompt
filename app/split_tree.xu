@@ -6,6 +6,15 @@ peng #prompt/engine
 prend #prompt/render
 
 pub const TOOLBELT_W = 260
+pub const PANE_HDR_H = 22
+
+pub struct PaneHeaderHit {
+    pub pane_id int
+    pub x int
+    pub y int
+    pub w int
+    pub h int
+}
 
 pub struct SplitNode {
     pub is_leaf bool
@@ -134,10 +143,11 @@ pub fn (a &PromptApp) is_toolbelt_visible() bool {
     << a.toolbelt_open && a.width >= 640
 }
 
-pub fn (a $&PromptApp) layout(w int, h int, fonts &prend.FontContext) {
+pub fn (a $&PromptApp) layout_cells(w int, h int, cw int, ch int) {
     a.width = pcore.clamp_i(w, 480, 8192)
     a.height = pcore.clamp_i(h, 320, 8192)
     a.dividers = []DividerHit{}
+    a.pane_headers = []PaneHeaderHit{}
     if a.tabs.len == 0 { << }
     top_y := a.chrome_top_height()
     bot_h := a.chrome_bottom_height()
@@ -145,8 +155,6 @@ pub fn (a $&PromptApp) layout(w int, h int, fonts &prend.FontContext) {
     body_w := pcore.max_i(160, a.width - pcore.sel_i(a.is_toolbelt_visible(), TOOLBELT_W, 0))
     ti := a.active_tab
     zpid := a.tabs[ti].zoomed_pane_id
-    cw := fonts.cell_w
-    ch := fonts.cell_h
 
     if zpid > 0 && a.find_pane_index(zpid) >= 0 {
         zpi := a.find_pane_index(zpid)
@@ -162,13 +170,24 @@ pub fn (a $&PromptApp) layout(w int, h int, fonts &prend.FontContext) {
     collect_split_rects_and_dividers(&a.tabs[ti].nodes, root_i, 0, top_y, body_w, body_h, gap, $&rects, $&divs)
     a.dividers = divs
     style := prend.pane_style_from_config(&a.cfg, rects.len > 1)
+    $hdrs := []PaneHeaderHit{}
     for i in 0:rects.len {
         rc := rects[i]
         pi := a.find_pane_index(rc.pane_id)
         if pi >= 0 {
-            a.panes[pi].set_bounds(rc.x, rc.y, rc.w, rc.h, cw, ch, &style)
+            if rects.len > 1 && rc.h > PANE_HDR_H + 56 {
+                hdrs.push(PaneHeaderHit{pane_id: rc.pane_id, x: rc.x, y: rc.y, w: rc.w, h: PANE_HDR_H})
+                a.panes[pi].set_bounds(rc.x, rc.y + PANE_HDR_H, rc.w, rc.h - PANE_HDR_H, cw, ch, &style)
+            } else {
+                a.panes[pi].set_bounds(rc.x, rc.y, rc.w, rc.h, cw, ch, &style)
+            }
         }
     }
+    a.pane_headers = hdrs
+}
+
+pub fn (a $&PromptApp) layout(w int, h int, fonts &prend.FontContext) {
+    a.layout_cells(w, h, fonts.cell_w, fonts.cell_h)
 }
 
 pub fn (a &PromptApp) all_tab_pane_ids(ti int) []int {

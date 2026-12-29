@@ -1,0 +1,171 @@
+@main
+
+pcore #prompt/core
+plat #prompt/platform
+prend #prompt/render
+pzle #prompt/zle
+papp #prompt/app
+
+struct TestSuite {
+    passed int
+    failed int
+}
+
+fn (s $&TestSuite) check(cond bool, msg string) {
+    if cond {
+        s.passed += 1
+    } else {
+        s.failed += 1
+        println("  [FAIL] " + msg)
+    }
+}
+
+fn test_ctrl_tab_and_zle_completion(s $&TestSuite) {
+    $cfg := pcore.config_default()
+    cfg.chrome_style = pcore.CHROME_FULL
+    cfg.tab_bar_mode = pcore.TABBAR_TOP
+    cfg.shell_name = "xush"
+    $app := papp.app_new(1120, 700, cfg, "/tmp")
+    app.new_tab_with_shell("xush")
+    app.new_tab_with_shell("xush")
+    s.check(app.tabs.len == 3 && app.active_tab == 2, "created 3 tabs for Ctrl+Tab test")
+
+    p2_i := app.active_pane_index()
+    before_row := app.panes[p2_i].term.grid.cur_row
+    _ := app.handle_key_down(9, pcore.MOD_CTRL)
+    s.check(app.active_tab == 0, "Ctrl+Tab wrapped from tab 2 to tab 0")
+    _ := app.handle_key_down(9, pcore.MOD_CTRL)
+    s.check(app.active_tab == 1, "Ctrl+Tab advanced from tab 0 to tab 1")
+    _ := app.handle_key_down(9, pcore.MOD_CTRL | pcore.MOD_SHIFT)
+    s.check(app.active_tab == 0, "Ctrl+Shift+Tab switched backward from tab 1 to tab 0")
+    s.check(app.panes[p2_i].term.grid.cur_row == before_row, "Ctrl+Tab did not emit newline or dump completions in shell")
+
+    // ZLE Tab completion: empty prompt stays put; ambiguous prefix cycles in-place with zero newlines
+    $z := pzle.zle_new("/tmp")
+    z.history_path = ""
+    empty_out := z.feed_input(&"\t")
+    s.check(empty_out.len == 0 && z.line.len == 0, "Tab on empty prompt stays in place with no newline dump")
+
+    _ := z.feed_input(&"git st")
+    t0 := z.feed_input(&"\t")
+    s.check(pcore.index_of(&t0, "\n", 0) < 0 && z.line == "git sta", "1st Tab on 'git st' extended common prefix inline to 'git sta' without newline")
+    t1 := z.feed_input(&"\t")
+    s.check(pcore.index_of(&t1, "\n", 0) < 0 && z.line == "git stash", "2nd Tab cycled inline to 'git stash' without newline")
+    t2 := z.feed_input(&"\t")
+    s.check(pcore.index_of(&t2, "\n", 0) < 0 && z.line == "git status", "3rd Tab cycled inline to 'git status' without newline")
+    t3 := z.feed_input(&"\t")
+    s.check(pcore.index_of(&t3, "\n", 0) < 0 && z.line == "git stash", "4th Tab wrapped inline back to 'git stash'")
+    shift_tab := pcore.esc() + "[Z"
+    t4 := z.feed_input(&shift_tab)
+    s.check(pcore.index_of(&t4, "\n", 0) < 0 && z.line == "git status", "Shift+Tab (ESC[Z) cycled backward inline to 'git status'")
+
+    _ := z.feed_input(&" ")
+    s.check(!z.comp_active && z.line == "git status ", "typing space committed cycled completion and exited cycling")
+}
+
+fn test_tab_drag_reorder_and_split_docking(s $&TestSuite) {
+    $cfg := pcore.config_default()
+    cfg.chrome_style = pcore.CHROME_FULL
+    cfg.tab_bar_mode = pcore.TABBAR_TOP
+    cfg.shell_name = "xush"
+    $app := papp.app_new(1120, 700, cfg, "/tmp")
+    $raster := plat.sw_raster_new(1120, 700)
+    $fonts := prend.font_context_new(14, false)
+    app.new_tab_with_shell("xush")
+    app.new_tab_with_shell("xush")
+    pid0 := app.tabs[0].active_pane_id
+    pid1 := app.tabs[1].active_pane_id
+    pid2 := app.tabs[2].active_pane_id
+    app.render($&raster, $&fonts)
+
+    // Reorder tab 0 past tab 2 in Full tab strip
+    tb_y := pcore.TITLEBAR_H + 17
+    tx0 := app.tab_hit_xs[0] + 20
+    tx2_end := app.tab_hit_xs[2] + app.tab_hit_ws[2] - 4
+    _ := app.handle_pointer_down_ex(tx0, tb_y, 1, 0, fonts.cell_w, fonts.cell_h)
+    _ := app.handle_pointer_move(tx2_end, tb_y, 1, 0, fonts.cell_w, fonts.cell_h)
+    s.check(app.tab_drag.dragging && app.tab_drag.drop_kind == papp.DROP_TAB_REORDER, "dragging tab horizontally entered DROP_TAB_REORDER")
+    app.render($&raster, $&fonts)
+    h_drag := raster.pixel_sample_hash()
+    _ := app.handle_pointer_up(tx2_end, tb_y, 1, 0, fonts.cell_w, fonts.cell_h)
+    s.check(app.tabs[0].active_pane_id == pid1 && app.tabs[1].active_pane_id == pid2 && app.tabs[2].active_pane_id == pid0, "tab reorder moved tab 0 to end while preserving live pane IDs")
+    s.check(app.active_tab == 2, "active_tab followed reordered tab")
+
+    // Compact mode reorder (tab 0 -> tab 1)
+    app.cfg.chrome_style = pcore.CHROME_COMPACT
+    app.needs_full_redraw = true
+    app.render($&raster, $&fonts)
+    c_tx0 := app.tab_hit_xs[0] + 20
+    c_tx1_r := app.tab_hit_xs[1] + app.tab_hit_ws[1] - 4
+    _ := app.handle_pointer_down_ex(c_tx0, pcore.TITLEBAR_H - 6, 1, 0, fonts.cell_w, fonts.cell_h)
+    _ := app.handle_pointer_move(c_tx1_r, pcore.TITLEBAR_H - 6, 1, 0, fonts.cell_w, fonts.cell_h)
+    _ := app.handle_pointer_up(c_tx1_r, pcore.TITLEBAR_H - 6, 1, 0, fonts.cell_w, fonts.cell_h)
+    s.check(app.tabs[0].active_pane_id == pid2 && app.tabs[1].active_pane_id == pid1, "compact tab bar reorder moved tab 0 past tab 1")
+
+    // Drag tab 2 (pid0) onto canvas Right edge to split tab 1 (pid1) vertically
+    app.cfg.chrome_style = pcore.CHROME_FULL
+    app.active_tab = 1
+    app.sync_focus_flags()
+    app.needs_full_redraw = true
+    app.render($&raster, $&fonts)
+    d_tx := app.tab_hit_xs[2] + 20
+    body_cy := app.chrome_top_height() + 220
+    _ := app.handle_pointer_down_ex(d_tx, tb_y, 1, 0, fonts.cell_w, fonts.cell_h)
+    _ := app.handle_pointer_move(1080, body_cy, 1, 0, fonts.cell_w, fonts.cell_h)
+    s.check(app.tab_drag.dragging && app.tab_drag.drop_kind == papp.DROP_SPLIT_RIGHT, "dragging tab to right edge previews DROP_SPLIT_RIGHT")
+    app.render($&raster, $&fonts)
+    h_split_prev := raster.pixel_sample_hash()
+    s.check(h_split_prev != h_drag, "drag split overlay renders distinctly")
+    _ := app.handle_pointer_up(1080, body_cy, 1, 0, fonts.cell_w, fonts.cell_h)
+    app.render($&raster, $&fonts)
+    s.check(app.tabs.len == 2 && app.all_tab_pane_ids(1).len == 2 && app.pane_headers.len == 2, "dropping tab onto right edge docked live session into split tree with 2 pane headers")
+
+    // Escape cancels active drag without mutation
+    _ := app.handle_pointer_down_ex(app.pane_headers[0].x + 30, app.pane_headers[0].y + 10, 1, 0, fonts.cell_w, fonts.cell_h)
+    _ := app.handle_pointer_move(app.pane_headers[0].x + 120, tb_y, 1, 0, fonts.cell_w, fonts.cell_h)
+    _ := app.handle_key_down(27, 0)
+    s.check(!app.tab_drag.active && app.tabs.len == 2 && app.all_tab_pane_ids(1).len == 2, "Escape cancelled pane-header drag without mutating tabs")
+
+    // Drag split pane header onto opposite pane center -> swap
+    h0 := app.pane_headers[0]
+    h1 := app.pane_headers[1]
+    left_pid := h0.pane_id
+    right_pid := h1.pane_id
+    p1_idx := app.find_pane_index(right_pid)
+    p1_cx := app.panes[p1_idx].x + app.panes[p1_idx].w / 2
+    p1_cy := app.panes[p1_idx].y + app.panes[p1_idx].h / 2
+    _ := app.handle_pointer_down_ex(h0.x + 30, h0.y + 10, 1, 0, fonts.cell_w, fonts.cell_h)
+    _ := app.handle_pointer_move(p1_cx, p1_cy, 1, 0, fonts.cell_w, fonts.cell_h)
+    s.check(app.tab_drag.drop_kind == papp.DROP_SWAP_PANE, "dragging split header onto sibling center previews DROP_SWAP_PANE")
+    _ := app.handle_pointer_up(p1_cx, p1_cy, 1, 0, fonts.cell_w, fonts.cell_h)
+    app.render($&raster, $&fonts)
+    s.check(app.pane_headers[0].pane_id == right_pid && app.pane_headers[1].pane_id == left_pid, "dropping split header on sibling center swapped panes")
+
+    // Drag split pane header onto sibling bottom edge -> horizontal split
+    h0b := app.pane_headers[0]
+    p1b_idx := app.find_pane_index(left_pid)
+    bot_x := app.panes[p1b_idx].x + app.panes[p1b_idx].w / 2
+    bot_y := app.panes[p1b_idx].y + app.panes[p1b_idx].h - 20
+    _ := app.handle_pointer_down_ex(h0b.x + 30, h0b.y + 10, 1, 0, fonts.cell_w, fonts.cell_h)
+    _ := app.handle_pointer_move(bot_x, bot_y, 1, 0, fonts.cell_w, fonts.cell_h)
+    s.check(app.tab_drag.drop_kind == papp.DROP_SPLIT_BOTTOM, "dragging split header to sibling bottom edge previews DROP_SPLIT_BOTTOM")
+    _ := app.handle_pointer_up(bot_x, bot_y, 1, 0, fonts.cell_w, fonts.cell_h)
+    app.render($&raster, $&fonts)
+    s.check(app.pane_headers.len == 2 && app.pane_headers[0].y < app.pane_headers[1].y, "horizontal redock stacked split panes top-to-bottom")
+
+    // Drag split pane header up onto tab bar -> detach into standalone tab
+    det_pid := app.pane_headers[0].pane_id
+    _ := app.handle_pointer_down_ex(app.pane_headers[0].x + 30, app.pane_headers[0].y + 10, 1, 0, fonts.cell_w, fonts.cell_h)
+    _ := app.handle_pointer_move(40, tb_y, 1, 0, fonts.cell_w, fonts.cell_h)
+    s.check(app.tab_drag.drop_kind == papp.DROP_DETACH_TAB, "dragging split header to tab bar previews DROP_DETACH_TAB")
+    _ := app.handle_pointer_up(40, tb_y, 1, 0, fonts.cell_w, fonts.cell_h)
+    s.check(app.tabs.len == 3 && app.tabs[0].active_pane_id == det_pid && app.all_tab_pane_ids(0).len == 1, "detaching split header promoted live pane to its own standalone tab at drop slot")
+}
+
+fn main() {
+    $suite := TestSuite{passed: 0, failed: 0}
+    test_ctrl_tab_and_zle_completion($&suite)
+    test_tab_drag_reorder_and_split_docking($&suite)
+    println("PASS: tab_drag_test.xu completed (" + str(suite.passed) + " passed, " + str(suite.failed) + " failed)")
+    if suite.failed > 0 { <<< 1 }
+}

@@ -52,6 +52,14 @@ pub fn (c $&WidgetRasterCache) invalidate() {
     c.valid = false
 }
 
+pub fn (c $&WidgetRasterCache) release_buffers() {
+    c.valid = false
+    c.w = 0
+    c.h = 0
+    c.last_xdf = ""
+    c.bg_rb = try_empty_raster_buffer()
+}
+
 pub fn rgb_to_draw(rgb int) draw.Color {
     << draw.rgb((rgb >> 16) & 255, (rgb >> 8) & 255, rgb & 255)
 }
@@ -148,7 +156,15 @@ pub fn theme_to_widget_styles(th &pcore.TermTheme) widgets.Styles {
     focus.unless = widgets.STATE_DISABLED | widgets.STATE_INVALID
     focus.fields = widgets.PAINT_BORDER
     focus.border = rgb_to_draw(th.accent_rgb)
+    st.button.palette.disabled = rgb_to_draw(pcore.blend_rgb(th.canvas_bg, th.elevated_bg, 145))
     st.button.states = [hover, focus]
+    $dis_btn := widgets.state_paint(widgets.STATE_DISABLED)
+    dis_btn.fields = widgets.PAINT_BACKGROUND | widgets.PAINT_FOREGROUND | widgets.PAINT_BORDER | widgets.PAINT_BORDER_WIDTH
+    dis_btn.background = rgb_to_draw(pcore.blend_rgb(th.surface_bg, th.elevated_bg, 145))
+    dis_btn.foreground = rgb_to_draw(pcore.blend_rgb(th.muted_rgb, th.elevated_bg, 175))
+    dis_btn.border = rgb_to_draw(pcore.blend_rgb(th.border_rgb, th.elevated_bg, 160))
+    dis_btn.border_width = 1.0
+    st.button.states = [hover, focus, dis_btn]
     st.input.states = [hover, focus]
     st.text_area.states = [hover, focus]
     << st
@@ -184,11 +200,22 @@ pub fn patch_group_card(s $&widgets.Screen, id int, th &pcore.TermTheme) {
 }
 
 pub fn patch_header_bar_card(s $&widgets.Screen, id int, th &pcore.TermTheme) {
+    hdr_bg := pcore.sel_i(th.is_dark, th.surface_bg, pcore.blend_rgb(0x000000, th.elevated_bg, 10))
     $p := widgets.control_style_patch()
     p.fields = widgets.STYLE_PATCH_NORMAL | widgets.STYLE_PATCH_BORDER_WIDTH | widgets.STYLE_PATCH_RADIUS
-    p.normal = rgb_to_draw(th.surface_bg)
+    p.normal = rgb_to_draw(hdr_bg)
     p.border_width = 0.0
     p.radius = 11.0
+    try_patch(s, id, &p)
+}
+
+pub fn patch_header_bar_flat_fill(s $&widgets.Screen, id int, th &pcore.TermTheme) {
+    hdr_bg := pcore.sel_i(th.is_dark, th.surface_bg, pcore.blend_rgb(0x000000, th.elevated_bg, 10))
+    $p := widgets.control_style_patch()
+    p.fields = widgets.STYLE_PATCH_NORMAL | widgets.STYLE_PATCH_BORDER_WIDTH | widgets.STYLE_PATCH_RADIUS
+    p.normal = rgb_to_draw(hdr_bg)
+    p.border_width = 0.0
+    p.radius = 0.0
     try_patch(s, id, &p)
 }
 
@@ -285,12 +312,12 @@ pub fn patch_badge_accent(s $&widgets.Screen, id int, th &pcore.TermTheme, highl
     p.border = rgb_to_draw(bdr)
     p.border_width = 1.0
     p.radius = 6.0
-    p.padding = layout.Insets{left: 9.0, top: 2.0, right: 8.0, bottom: 2.0}
+    p.padding = layout.Insets{left: 8.0, top: 2.0, right: 8.0, bottom: 2.0}
     p.font_size = 11.0
     p.font_weight = 600
     p.min_width = 40.0
     p.min_height = 24.0
-    p.align_x = 0.0
+    p.align_x = 0.5
     p.align_y = 0.5
     try_patch(s, id, &p)
 }

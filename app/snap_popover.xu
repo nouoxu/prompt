@@ -68,6 +68,9 @@ fn snap_ensure_built(app $&PromptApp) {
         hdr_card := w_card($&s)
         prend.patch_header_bar_card($&s, hdr_card, th)
         w_place($&s, hdr_card, 0, 1.0, 1.0, f64(SNAP_W - 2), 34.0)
+        hdr_fill := w_card($&s)
+        prend.patch_header_bar_flat_fill($&s, hdr_fill, th)
+        w_place($&s, hdr_fill, 0, 1.0, 18.0, f64(SNAP_W - 2), 17.0)
 
         ic := w_icon($&s, draw.ICON_GRID, 14.0)
         s.set_icon_color(ic, prend.rgb_to_draw(th.accent_rgb)) >>> (e) {

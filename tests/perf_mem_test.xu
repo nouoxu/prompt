@@ -1,0 +1,254 @@
+@main
+
+pcore #prompt/core
+plat #prompt/platform
+pvt #prompt/vt
+prend #prompt/render
+papp #prompt/app
+
+struct TestSuite {
+    passed int
+    failed int
+}
+
+fn (s $&TestSuite) check(cond bool, msg string) {
+    if cond {
+        s.passed += 1
+    } else {
+        s.failed += 1
+        println("  [FAIL] " + msg)
+    }
+}
+
+fn rect_hash_and_luma(raster $&plat.SwRaster, x int, y int, w int, h int, out_luma $&int) int {
+    base := raster.pix_ptr() as usize
+    if base == usize(0) {
+        *out_luma = 0
+        << 0
+    }
+    x0 := pcore.clamp_i(x, 0, raster.width)
+    y0 := pcore.clamp_i(y, 0, raster.height)
+    x1 := pcore.clamp_i(x + w, 0, raster.width)
+    y1 := pcore.clamp_i(y + h, 0, raster.height)
+    $acc := 0
+    $luma := 0
+    unsafe {
+        $py := y0
+        while py < y1 {
+            $px := x0
+            while px < x1 {
+                p := (base + usize((py * raster.width + px) * 4)) as *raw u32
+                v := int(*p)
+                acc = (acc * 31 + v) & 0x7FFFFFFF
+                luma += ((v >> 16) & 255) + ((v >> 8) & 255) + (v & 255)
+                px += 3
+            }
+            py += 2
+        }
+    }
+    *out_luma = luma
+    << acc
+}
+
+fn test_split_inactive_anti_fade_theme(s $&TestSuite, theme_name string) {
+    $cfg := pcore.config_default()
+    cfg.theme_name = theme_name + ""
+    cfg.shell_name = "xush"
+    cfg.pane_dim_inactive_pct = 28
+    $fonts := prend.font_context_new(14, true)
+    $app := papp.app_new(1024, 640, cfg, "/tmp")
+    $raster := plat.sw_raster_new(1024, 640)
+
+    _ := app.panes[0].run_command_line("status")
+    _ := app.split_active_pane(true)
+    s.check(app.panes.len == 2 && !app.panes[0].focused && app.panes[1].focused, theme_name + ": split leaves pane 0 unfocused and pane 1 focused")
+
+    app.needs_full_redraw = true
+    raster.reset_dirty()
+    app.render($&raster, $&fonts)
+    px0 := app.panes[0].x
+    py0 := app.panes[0].y
+    pw0 := app.panes[0].w
+    ph0 := app.panes[0].h
+
+    $luma0 := 0
+    h0 := rect_hash_and_luma($&raster, px0, py0, pw0, ph0, $&luma0)
+    s.check(h0 != 0 && luma0 > 0, theme_name + ": initial split pane 0 rendered non-empty pixels")
+
+    $all_same := true
+    $all_narrow := true
+    for i in 0:30 {
+        app.cursor_phase_on = !app.cursor_phase_on
+        pi_act := app.active_pane_index()
+        cr := app.panes[pi_act].term.grid.cur_row
+        rm := app.panes[pi_act].term.grid.screen_row_mut(cr)
+        rm.dirty = true
+        app.needs_full_redraw = false
+        raster.reset_dirty()
+        app.render($&raster, $&fonts)
+        if raster.dirty_y1 > raster.dirty_y0 && (raster.dirty_y1 - raster.dirty_y0) > fonts.cell_h * 2 + 2 {
+            all_narrow = false
+        }
+        $lu := 0
+        hi := rect_hash_and_luma($&raster, px0, py0, pw0, ph0, $&lu)
+        if hi != h0 { all_same = false }
+        _ := i
+    }
+    s.check(all_same, theme_name + ": unfocused pane 0 pixels stay bit-stable across 30 active-pane cursor blinks")
+    s.check(all_narrow, theme_name + ": active-pane cursor blink does not dirty unfocused pane height")
+
+    _ := app.panes[0].run_command_line("echo UPDATED_LINE_987")
+    app.needs_full_redraw = false
+    raster.reset_dirty()
+    app.render($&raster, $&fonts)
+    $luma_upd := 0
+    h_upd := rect_hash_and_luma($&raster, px0, py0, pw0, ph0, $&luma_upd)
+    s.check(h_upd != h0, theme_name + ": new output in unfocused pane 0 updates pixels cleanly")
+
+    $upd_stable := true
+    for i in 0:20 {
+        app.cursor_phase_on = !app.cursor_phase_on
+        pi_act := app.active_pane_index()
+        cr := app.panes[pi_act].term.grid.cur_row
+        rm := app.panes[pi_act].term.grid.screen_row_mut(cr)
+        rm.dirty = true
+        app.needs_full_redraw = false
+        raster.reset_dirty()
+        app.render($&raster, $&fonts)
+        $lu := 0
+        hi := rect_hash_and_luma($&raster, px0, py0, pw0, ph0, $&lu)
+        if hi != h_upd { upd_stable = false }
+        _ := i
+    }
+    s.check(upd_stable, theme_name + ": updated unfocused pane 0 stays bit-stable across 20 more blinks")
+
+    app.needs_full_redraw = false
+    app.tabs[0].active_pane_id = app.panes[0].id
+    app.sync_focus_flags()
+    s.check(app.needs_full_redraw, theme_name + ": sync_focus_flags triggers full redraw on focus change")
+    app.render($&raster, $&fonts)
+    $luma_focused := 0
+    _ := rect_hash_and_luma($&raster, px0, py0, pw0, ph0, $&luma_focused)
+    s.check(luma_focused > luma_upd, theme_name + ": refocusing pane 0 restores brighter undimmed pixels")
+
+    for ci in 0:app.panes.len { app.panes[ci].close_session() }
+}
+
+fn test_font_dedup_stacks(s $&TestSuite) {
+    $fc := prend.font_context_new(14, true)
+    s.check(fc.ui_stack.face_count() == 1, "ui_stack holds only primary UI face")
+    s.check(fc.mono_stack.face_count() >= 1, "mono_stack holds mono face(s)")
+    s.check(fc.fallback_stack.face_count() == 3, "fallback_stack holds shared cjk + icons + builtin")
+
+    $raster := plat.sw_raster_new(160, 64)
+    raster.clear(0x000000)
+    $luma_a := 0
+    _ := fc.draw_ui_text($&raster, 4, 4, 14.0, 0xFFFFFF, 255, false, &"A", 0, 0, 160, 64)
+    _ := rect_hash_and_luma($&raster, 0, 0, 40, 32, $&luma_a)
+    s.check(luma_a > 0, "UI ASCII glyph renders non-empty ink")
+
+    raster.clear(0x000000)
+    $luma_cjk := 0
+    _ := fc.draw_ui_text($&raster, 4, 4, 14.0, 0xFFFFFF, 255, false, &"令台", 0, 0, 160, 64)
+    _ := rect_hash_and_luma($&raster, 0, 0, 64, 32, $&luma_cjk)
+    s.check(luma_cjk > 0, "UI CJK glyphs render non-empty ink from shared fallback_stack")
+
+    raster.clear(0x000000)
+    icon_ok := fc.draw_ui_icon($&raster, 0, 0, 32, 32, 16.0, 0xE9A9, 0xFFFFFF, 255)
+    $luma_ic := 0
+    _ := rect_hash_and_luma($&raster, 0, 0, 32, 32, $&luma_ic)
+    s.check(icon_ok && luma_ic > 0, "XuIcons glyph renders non-empty ink from shared fallback_stack")
+
+    raster.clear(0x000000)
+    fc.draw_mono_cp($&raster, 77, 4, 4, fc.cell_w, 0xFFFFFF, false, false, 0, 0, 64, 32)
+    $luma_m := 0
+    _ := rect_hash_and_luma($&raster, 0, 0, 32, 32, $&luma_m)
+    s.check(luma_m > 0, "mono glyph renders non-empty ink")
+
+    $changed := fc.set_font_family(&"Menlo", true)
+    s.check(changed, "set_font_family switches mono stack")
+    s.check(fc.fallback_stack.face_count() == 3, "fallback_stack preserved across set_font_family")
+    raster.clear(0x000000)
+    $luma_cjk2 := 0
+    _ := fc.draw_ui_text($&raster, 4, 4, 14.0, 0xFFFFFF, 255, false, &"令台", 0, 0, 160, 64)
+    _ := rect_hash_and_luma($&raster, 0, 0, 64, 32, $&luma_cjk2)
+    s.check(luma_cjk2 > 0, "UI CJK still renders after set_font_family")
+    raster.clear(0x000000)
+    fc.draw_mono_cp($&raster, 0x4EE4, 4, 4, fc.cell_w * 2, 0xFFFFFF, false, false, 0, 0, 64, 32)
+    $luma_mcjk := 0
+    _ := rect_hash_and_luma($&raster, 0, 0, 48, 32, $&luma_mcjk)
+    s.check(luma_mcjk > 0, "mono CJK fallback renders after set_font_family")
+}
+
+fn test_modal_cache_release(s $&TestSuite) {
+    $cfg := pcore.config_default()
+    cfg.shell_name = "xush"
+    $fonts := prend.font_context_new(14, true)
+    $app := papp.app_new(1024, 640, cfg, "/tmp")
+    $raster := plat.sw_raster_new(1024, 640)
+
+    app.prefs_open = true
+    app.needs_full_redraw = true
+    app.render($&raster, $&fonts)
+    s.check(app.prefs_ui.cache.valid && app.prefs_ui.cache.bg_rb.pixels.len > 4, "prefs modal populates WidgetRasterCache while open")
+
+    app.prefs_open = false
+    app.needs_full_redraw = true
+    app.render($&raster, $&fonts)
+    s.check(!app.prefs_ui.cache.valid && app.prefs_ui.cache.bg_rb.pixels.len <= 4 && app.prefs_ui.cache.last_xdf.len == 0, "closing prefs releases WidgetRasterCache buffers")
+
+    app.snap_menu_open = true
+    app.needs_full_redraw = true
+    app.render($&raster, $&fonts)
+    s.check(app.snap_ui.cache.valid && app.snap_ui.cache.bg_rb.pixels.len > 4, "snap popover populates WidgetRasterCache while open")
+
+    app.snap_menu_open = false
+    app.needs_full_redraw = true
+    app.render($&raster, $&fonts)
+    s.check(!app.snap_ui.cache.valid && app.snap_ui.cache.bg_rb.pixels.len <= 4 && app.snap_ui.cache.last_xdf.len == 0, "closing snap popover releases WidgetRasterCache buffers")
+
+    for ci in 0:app.panes.len { app.panes[ci].close_session() }
+}
+
+fn test_scrollback_trimming(s $&TestSuite) {
+    $term := pvt.terminal_new(120, 8, 64, "/tmp", "write")
+    // Row 0: empty
+    // Row 1: "hello" (5 cells)
+    // Row 2: 3 red-bg spaces (3 cells)
+    // Row 3..4: 140 'A' chars -> soft-wrapped row (120 cells, wrapped=true) + continuation (20 cells)
+    $long_a := ""
+    for _ in 0:140 { long_a.push_byte(65) }
+    stream := "\r\nhello\r\n" + pcore.esc() + "[41m   " + pcore.esc() + "[0m\r\n" + (long_a + "") + "\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n"
+    term.feed(&stream)
+
+    s.check(term.grid.scrollback.count >= 5, "scrollback captured pushed rows")
+    s.check(term.grid.scrollback.slots[0].cells.len == 0, "empty scrollback row trimmed to 0 cells")
+    s.check(term.grid.scrollback.slots[1].cells.len == 5, "short 'hello' row trimmed to 5 cells")
+    s.check(term.grid.scrollback.slots[2].cells.len == 3, "colored-bg trailing spaces preserved (3 cells)")
+    s.check(term.grid.scrollback.slots[3].wrapped && term.grid.scrollback.slots[3].cells.len == 120, "soft-wrapped row retains full 120 cells")
+    s.check(term.grid.scrollback.slots[4].cells.len == 20, "wrapped continuation row trimmed to 20 cells")
+
+    hits := term.grid.search_rows(&"hello")
+    s.check(hits.len == 1, "search_rows finds trimmed row")
+    tr := term.grid.dump_full_transcript()
+    s.check(pcore.index_of(&tr, "hello", 0) >= 0 && pcore.index_of(&tr, long_a + "", 0) >= 0, "dump_full_transcript preserves trimmed and wrapped text")
+
+    term.grid.resize(60, 20)
+    tr2 := term.grid.dump_full_transcript()
+    s.check(pcore.index_of(&tr2, "hello", 0) >= 0 && pcore.index_of(&tr2, long_a, 0) >= 0, "resize reflow preserves trimmed and wrapped rows")
+}
+
+fn main() {
+    $s := TestSuite{passed: 0, failed: 0}
+    test_split_inactive_anti_fade_theme($&s, "gruvbox-dark")
+    test_split_inactive_anti_fade_theme($&s, "paper-light")
+    test_font_dedup_stacks($&s)
+    test_modal_cache_release($&s)
+    test_scrollback_trimming($&s)
+    s.check(plat.host_gpu_headless_self_test(), "Metal storage-buffer fullscreen shader renders expected RGBA pixels")
+    if s.failed > 0 {
+        println("FAIL: perf_mem_test.xu (" + str(s.passed) + " passed, " + str(s.failed) + " failed)")
+        <<< 1
+    }
+    println("PASS: perf_mem_test.xu (" + str(s.passed) + " passed, 0 failed)")
+}

@@ -142,5 +142,12 @@ pub fn tr(loc int, key string) string {
     if key == "tip_prefs" { << tr3(loc, "设置与自定义", "設定", "Settings") }
     if key == "tip_new_tab" { << tr3(loc, "新建标签 · Shift 切换 Shell", "新規タブ · Shift シェル切替", "New Tab · Shift: Alt Shell") }
     if key == "jump_bottom" { << tr3(loc, "回到最新输出", "最新へ戻る", "Jump to latest") }
+    if key == "drop_split_left" { << tr3(loc, "向左分屏", "左に分割", "Split Left") }
+    if key == "drop_split_right" { << tr3(loc, "向右分屏", "右に分割", "Split Right") }
+    if key == "drop_split_top" { << tr3(loc, "向上分屏", "上に分割", "Split Top") }
+    if key == "drop_split_bottom" { << tr3(loc, "向下分屏", "下に分割", "Split Bottom") }
+    if key == "drop_swap_pane" { << tr3(loc, "交换窗格", "ペイン入替", "Swap Pane") }
+    if key == "drop_detach_tab" { << tr3(loc, "拆分为新标签", "新規タブへ分離", "Detach to Tab") }
+    if key == "drop_reorder_tab" { << tr3(loc, "移动标签", "タブ移動", "Move Tab") }
     << key
 }

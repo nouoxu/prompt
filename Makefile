@@ -57,6 +57,8 @@ test:
 	$(XU) run tests/vt_test.xu
 	$(XU) run tests/shell_pty_test.xu
 	$(XU) run tests/updater_test.xu
+	$(XU) run tests/tab_drag_test.xu
+	$(XU) run tests/perf_mem_test.xu
 
 bench:
 	$(XU) run tests/vt_test.xu -- --bench

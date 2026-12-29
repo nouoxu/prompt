@@ -8,7 +8,8 @@ prend #prompt/render
 pub const TITLEBAR_BTN_COUNT = 7
 
 pub fn titlebar_button_x(win_w int, bi int) int {
-    << win_w - 260 + bi * 36
+    shift := pcore.sel_i(plat.platform_has_left_controls(), 0, 96)
+    << win_w - 260 - shift + bi * 36
 }
 
 pub fn titlebar_button_index_at(win_w int, px int, py int) int {
@@ -180,7 +181,8 @@ fn (a $&PromptApp) render_tab_strip(raster $&plat.SwRaster, fonts $&prend.FontCo
     pad_base := pcore.sel_i(compact, 48, 56)
     min_w := pcore.sel_i(compact, 88, 96)
     max_w := pcore.sel_i(compact, 176, 212)
-    right_lim := a.width - pcore.sel_i(compact, 268, 8)
+    right_excl := pcore.sel_i(compact, 268 + pcore.sel_i(plat.platform_has_left_controls(), 0, 96), 8)
+    right_lim := a.width - right_excl
     avail_w := pcore.max_i(96, right_lim - start_x - 34)
 
     $raw_ws := []int{}
@@ -233,7 +235,7 @@ fn (a $&PromptApp) render_tab_strip(raster $&plat.SwRaster, fonts $&prend.FontCo
         tw := a.tab_hit_ws[ti]
         is_act := ti == a.active_tab
         is_hov := rect_contains(a.hover_x, a.hover_y, tx0, tb_y, tw, bar_h)
-        lifted_bdr := pcore.sel_i(a.tab_rename_idx == ti, pcore.XU_SKY, act_bdr)
+        lifted_bdr := pcore.sel_i(a.tab_rename_idx == ti, a.theme.accent_rgb, act_bdr)
 
         if is_act {
             if is_bottom {
@@ -331,10 +333,12 @@ fn render_statusbar_quick_pill(raster $&plat.SwRaster, fonts $&prend.FontContext
     $bg := -1
     $bdr := -1
     $fg := th.muted_rgb
+    $warn_fg := pcore.XU_AMBER
+    if !th.is_dark { warn_fg = 0xB45309 }
     if highlight {
-        bg = pcore.blend_rgb(pcore.XU_AMBER, th.elevated_bg, pcore.sel_i(th.is_dark, 42, 26))
-        bdr = pcore.blend_rgb(pcore.XU_AMBER, th.border_rgb, 150)
-        fg = pcore.XU_AMBER
+        bg = pcore.blend_rgb(warn_fg, th.elevated_bg, pcore.sel_i(th.is_dark, 42, 24))
+        bdr = pcore.blend_rgb(warn_fg, th.border_rgb, 140)
+        fg = warn_fg
     }
     if hov {
         bg = pcore.blend_rgb(th.accent_rgb, th.elevated_bg, pcore.sel_i(th.is_dark, 38, 22))
@@ -393,7 +397,8 @@ pub fn (a $&PromptApp) render(raster $&plat.SwRaster, fonts $&prend.FontContext)
             }
         }
         if a.cfg.chrome_style == pcore.CHROME_COMPACT {
-            a.render_tab_strip(raster, fonts, 0, 84, pcore.TITLEBAR_H, false, a.theme.elevated_bg, ws_alpha)
+            compact_sx := pcore.sel_i(plat.platform_has_left_controls(), 84, 12)
+            a.render_tab_strip(raster, fonts, 0, compact_sx, pcore.TITLEBAR_H, false, a.theme.elevated_bg, ws_alpha)
         } else {
             pi := a.active_pane_index()
             $win_title := pi18n.tr(a.locale, "app_title")
@@ -402,22 +407,23 @@ pub fn (a $&PromptApp) render(raster $&plat.SwRaster, fonts $&prend.FontContext)
             }
             sep_i := pcore.index_of(&win_title, " — ", 0)
             ty_w := fonts.ui_box_text_y(0, pcore.TITLEBAR_H, 12.5)
-            if sep_i > 0 {
+    $right_shift := pcore.sel_i(plat.platform_has_left_controls(), 0, 96)
+    if sep_i > 0 {
                 p1 := win_title[0:sep_i]
                 p2 := "  ·  " + win_title[sep_i + 5 : win_title.len]
                 w1 := fonts.ui_text_width(12.5, &p1)
                 w2 := fonts.ui_text_width(12.0, &p2)
                 tot_w := w1 + w2
-                tx := pcore.max_i(104, (a.width - tot_w) / 2)
+                tx := pcore.max_i(104, (a.width - right_shift - tot_w) / 2)
                 _ := fonts.draw_ui_icon(raster, tx - 20, 7, 15, 24, 13.0, ICON_TERMINAL_BOX, a.theme.accent_rgb, 245)
-                nx := fonts.draw_ui_text(raster, tx, ty_w, 12.5, a.theme.fg_rgb, 255, true, &p1, 82, 2, a.width - 268, pcore.TITLEBAR_H - 2)
+                nx := fonts.draw_ui_text(raster, tx, ty_w, 12.5, a.theme.fg_rgb, 255, true, &p1, 82, 2, a.width - 268 - right_shift, pcore.TITLEBAR_H - 2)
                 ty_p2 := fonts.ui_box_text_y(0, pcore.TITLEBAR_H, 12.0)
-                _ := fonts.draw_ui_text(raster, nx, ty_p2, 12.0, a.theme.muted_rgb, 235, false, &p2, nx, 2, a.width - 268, pcore.TITLEBAR_H - 2)
+                _ := fonts.draw_ui_text(raster, nx, ty_p2, 12.0, a.theme.muted_rgb, 235, false, &p2, nx, 2, a.width - 268 - right_shift, pcore.TITLEBAR_H - 2)
             } else {
                 tw := fonts.ui_text_width(12.5, &win_title)
-                tx := pcore.max_i(104, (a.width - tw) / 2)
+                tx := pcore.max_i(104, (a.width - right_shift - tw) / 2)
                 _ := fonts.draw_ui_icon(raster, tx - 20, 7, 15, 24, 13.0, ICON_TERMINAL_BOX, a.theme.accent_rgb, 245)
-                _ := fonts.draw_ui_text(raster, tx, ty_w, 12.5, a.theme.fg_rgb, 255, true, &win_title, 82, 2, a.width - 268, pcore.TITLEBAR_H - 2)
+                _ := fonts.draw_ui_text(raster, tx, ty_w, 12.5, a.theme.fg_rgb, 255, true, &win_title, 82, 2, a.width - 268 - right_shift, pcore.TITLEBAR_H - 2)
             }
         }
 
@@ -427,6 +433,21 @@ pub fn (a $&PromptApp) render(raster $&plat.SwRaster, fonts $&prend.FontContext)
             is_hi := (bi == 0 && a.cfg.always_on_top) || (bi == 1 && (a.snap_menu_open || a.cfg.window_snap != pcore.SNAP_NONE)) || (bi == 2 && a.palette_open) || (bi == 4 && a.search_open) || (bi == 5 && a.toolbelt_open) || (bi == 6 && a.prefs_open)
             is_hov := rect_contains(a.hover_x, a.hover_y, bx, 7, 30, 24)
             draw_chrome_icon_btn(raster, fonts, &a.theme, bx, 7, 30, 24, is_hi, is_hov, btn_icons[bi], 14.0)
+        }
+        if !plat.platform_has_left_controls() {
+            win_ics := [ICON_MINUS, ICON_EXPAND, ICON_CLOSE]
+            for wi in 0:3 {
+                wx := a.width - 96 + wi * 32
+                whov := rect_contains(a.hover_x, a.hover_y, wx, 4, 30, pcore.TITLEBAR_H - 8)
+                $wbg := a.theme.elevated_bg
+                $wfg := a.theme.muted_rgb
+                if whov {
+                    wbg = pcore.sel_i(wi == 2, pcore.XU_BRAND_500, pcore.blend_rgb(a.theme.fg_rgb, a.theme.elevated_bg, 26))
+                    wfg = pcore.sel_i(wi == 2, 0xFFFFFF, a.theme.fg_rgb)
+                    raster.fill_round_rect(wx, 6, 30, pcore.TITLEBAR_H - 12, 5, wbg)
+                }
+                draw_ui_or_vec_icon(raster, fonts, wx, 6, 30, pcore.TITLEBAR_H - 12, 11.5, win_ics[wi], wi == 2 && whov, wfg, 245)
+            }
         }
 
         if a.is_tabbar_visible() {
@@ -462,14 +483,19 @@ pub fn (a $&PromptApp) render(raster $&plat.SwRaster, fonts $&prend.FontContext)
             }
         }
         // Subtle 1px split-pane dividers brightening to accent on hover or active drag
-        for di in 0:a.dividers.len {
-            dv := &a.dividers[di]
-            d_hi := a.drag_divider_idx == di || rect_contains(a.hover_x, a.hover_y, dv.x, dv.y, dv.w, dv.h)
-            dcol := pcore.sel_i(d_hi, a.theme.accent_rgb, a.theme.border_rgb)
-            if dv.vertical {
-                raster.fill_rect(dv.x + dv.w / 2, dv.y, pcore.sel_i(d_hi, 2, 1), dv.h, dcol)
-            } else {
-                raster.fill_rect(dv.x, dv.y + dv.h / 2, dv.w, pcore.sel_i(d_hi, 2, 1), dcol)
+        if full || a.tab_drag.active {
+            render_pane_headers(raster, fonts, a, ws_alpha)
+        }
+        if full || a.drag_divider_idx >= 0 {
+            for di in 0:a.dividers.len {
+                dv := &a.dividers[di]
+                d_hi := a.drag_divider_idx == di || rect_contains(a.hover_x, a.hover_y, dv.x, dv.y, dv.w, dv.h)
+                dcol := pcore.sel_i(d_hi, a.theme.accent_rgb, a.theme.border_rgb)
+                if dv.vertical {
+                    raster.fill_rect(dv.x + dv.w / 2, dv.y, pcore.sel_i(d_hi, 2, 1), dv.h, dcol)
+                } else {
+                    raster.fill_rect(dv.x, dv.y + dv.h / 2, dv.w, pcore.sel_i(d_hi, 2, 1), dcol)
+                }
             }
         }
     }
@@ -485,8 +511,8 @@ pub fn (a $&PromptApp) render(raster $&plat.SwRaster, fonts $&prend.FontContext)
         search_bar_bounds(a.width, a.chrome_top_height(), $&sx, $&sy, $&sw)
         raster.draw_soft_shadow(sx, sy, sw, 34, 7)
         raster.fill_round_rect(sx, sy, sw, 34, 7, a.theme.elevated_bg)
-        raster.draw_round_border(sx, sy, sw, 34, 7, pcore.XU_SKY)
-        _ := fonts.draw_ui_icon(raster, sx + 8, sy + 6, 18, 22, 12.5, ICON_SEARCH, pcore.XU_SKY, 245)
+        raster.draw_round_border(sx, sy, sw, 34, 7, a.theme.accent_rgb)
+        _ := fonts.draw_ui_icon(raster, sx + 8, sy + 6, 18, 22, 12.5, ICON_SEARCH, a.theme.accent_rgb, 245)
         $disp := a.search_query + ""
         if disp.len == 0 { disp = pi18n.tr(a.locale, "search_hint") }
         else {
@@ -506,12 +532,14 @@ pub fn (a $&PromptApp) render(raster $&plat.SwRaster, fonts $&prend.FontContext)
     }
 
     if a.snap_menu_open { render_snap_popover(raster, fonts, a) }
+    else if a.snap_ui.cache.valid { a.snap_ui.cache.release_buffers() }
     if a.ctx_menu_open { render_context_menu(raster, fonts, a) }
     if a.prefs_open { render_prefs_drawer(raster, fonts, a) }
+    else if a.prefs_ui.cache.valid { a.prefs_ui.cache.release_buffers() }
     if a.palette_open { render_command_palette(raster, fonts, a) }
     if a.paste_dlg_open { render_paste_confirm_dialog(raster, fonts, a) }
 
-    if a.is_statusbar_visible() {
+    if full && a.is_statusbar_visible() {
         sb_y := a.height - pcore.STATUSBAR_H
         if chrome_alpha < 255 {
             raster.fill_rect_rgba(0, sb_y, a.width, pcore.STATUSBAR_H, a.theme.elevated_bg, chrome_alpha)
@@ -600,6 +628,7 @@ pub fn (a $&PromptApp) render(raster $&plat.SwRaster, fonts $&prend.FontContext)
         }
     }
 
+    render_tab_drag_overlay(raster, fonts, a)
     render_toast_banner(raster, fonts, a)
     a.needs_full_redraw = false
 }

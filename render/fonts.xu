@@ -9,6 +9,7 @@ pub struct FontContext {
     pub ui_atlases []font.GlyphAtlas
     pub mono_stack font.FontStack
     pub mono_atlases []font.GlyphAtlas
+    pub fallback_stack font.FontStack
     pub font_family string
     pub custom_font_loaded bool
     pub load_cjk bool
@@ -38,21 +39,24 @@ fn load_ttf_into(stack $&font.FontStack, asset_name string, face_id int) {
     _ := load_ttf_bytes_into(stack, &raw, face_id)
 }
 
-fn build_mono_stack(family &string, load_full_cjk bool, out_custom_ok $&bool) font.FontStack {
+fn build_mono_stack(family &string, out_custom_ok $&bool) font.FontStack {
     *out_custom_ok = false
     $mstack := font.new_font_stack()
     custom_raw := plat.platform_read_custom_font_bytes(family)
-    if custom_raw.len > 500 && load_ttf_bytes_into($&mstack, &custom_raw, 1) {
+    if custom_raw.len > 500 && load_ttf_bytes_into($&mstack, &custom_raw, 2) {
         *out_custom_ok = true
-        load_ttf_into($&mstack, "mono.ttf", 2)
-    } else {
-        load_ttf_into($&mstack, "mono.ttf", 1)
     }
-    if load_full_cjk {
-        load_ttf_into($&mstack, "cjk.ttf", 3)
-    }
-    load_ttf_into($&mstack, "icons.ttf", 4)
+    load_ttf_into($&mstack, "mono.ttf", 3)
     << mstack
+}
+
+fn build_fallback_stack(load_full_cjk bool) font.FontStack {
+    $fstack := font.new_font_stack()
+    if load_full_cjk {
+        load_ttf_into($&fstack, "cjk.ttf", 4)
+    }
+    load_ttf_into($&fstack, "icons.ttf", 5)
+    << fstack
 }
 
 fn font_context_fallback(sz int, family string) FontContext {
@@ -61,6 +65,7 @@ fn font_context_fallback(sz int, family string) FontContext {
         ui_atlases: []font.GlyphAtlas{},
         mono_stack: font.new_font_stack(),
         mono_atlases: []font.GlyphAtlas{},
+        fallback_stack: font.new_font_stack(),
         font_family: family,
         custom_font_loaded: false,
         load_cjk: false,
@@ -81,27 +86,20 @@ pub fn font_context_new_with_family(family string, font_size int, load_full_cjk 
 
     $ustack := font.new_font_stack()
     load_ttf_into($&ustack, "font.ttf", 1)
-    if load_full_cjk {
-        load_ttf_into($&ustack, "cjk.ttf", 2)
-    }
-    load_ttf_into($&ustack, "mono.ttf", 3)
-    load_ttf_into($&ustack, "icons.ttf", 4)
-    _ := ustack.ensure_builtin_fallback(5) >>> (err) {
-        _ := err
-        << font_context_fallback(sz, family + "")
-    }
-    uatlas := font.new_glyph_atlas(512, 512, 1024, 1024) >>> (err) {
-        _ := err
-        << font_context_fallback(sz, family + "")
-    }
 
     $custom_ok := false
-    $mstack := build_mono_stack(&family, load_full_cjk, $&custom_ok)
-    _ := mstack.ensure_builtin_fallback(5) >>> (err) {
+    mstack := build_mono_stack(&family, $&custom_ok)
+
+    $fstack := build_fallback_stack(load_full_cjk)
+    _ := fstack.ensure_builtin_fallback(6) >>> (err) {
         _ := err
         << font_context_fallback(sz, family + "")
     }
-    matlas := font.new_glyph_atlas(512, 512, 1024, 1024) >>> (err) {
+    uatlas := font.new_glyph_atlas(256, 256, 1024, 1024) >>> (err) {
+        _ := err
+        << font_context_fallback(sz, family + "")
+    }
+    matlas := font.new_glyph_atlas(256, 256, 1024, 1024) >>> (err) {
         _ := err
         << font_context_fallback(sz, family + "")
     }
@@ -111,6 +109,7 @@ pub fn font_context_new_with_family(family string, font_size int, load_full_cjk 
         ui_atlases: [uatlas],
         mono_stack: mstack,
         mono_atlases: [matlas],
+        fallback_stack: fstack,
         font_family: family + "",
         custom_font_loaded: custom_ok,
         load_cjk: load_full_cjk,
@@ -132,16 +131,13 @@ pub fn font_context_new(font_size int, load_full_cjk bool) FontContext {
 }
 
 pub fn (fc $&FontContext) set_font_family(family &string, load_full_cjk bool) bool {
+    _ := load_full_cjk
     if *family == fc.font_family { << false }
     fc.font_family = *family + ""
     if !fc.ready { << true }
     $custom_ok := false
-    $mstack := build_mono_stack(family, load_full_cjk, $&custom_ok)
-    _ := mstack.ensure_builtin_fallback(5) >>> (err) {
-        _ := err
-        << false
-    }
-    matlas := font.new_glyph_atlas(512, 512, 1024, 1024) >>> (err) {
+    mstack := build_mono_stack(family, $&custom_ok)
+    matlas := font.new_glyph_atlas(256, 256, 1024, 1024) >>> (err) {
         _ := err
         << false
     }
@@ -154,6 +150,139 @@ pub fn (fc $&FontContext) set_font_family(family &string, load_full_cjk bool) bo
     fc.font_size = 0
     _ := fc.apply_typography(saved_sz, saved_lh, saved_cw)
     << true
+}
+
+fn (fc $&FontContext) resolve_ui_entry(cp int, size f64, out_ok $&bool) font.AtlasEntry {
+    *out_ok = false
+    if fc.ui_atlases.len == 0 { << empty_atlas_entry() }
+    if fc.ui_stack.face_count() > 0 {
+        g := fc.ui_stack.resolve(cp) >>> (err) {
+            _ := err
+            << empty_atlas_entry()
+        }
+        if g.glyph_id > 0 {
+            ent := fc.ui_atlases[0].get_or_rasterize(&fc.ui_stack, g, size) >>> (err) {
+                _ := err
+                << empty_atlas_entry()
+            }
+            *out_ok = true
+            << ent
+        }
+    }
+    $has_gf := false
+    $gf := font.ResolvedGlyph{face_index: 0, font_id: 0, glyph_id: 0}
+    if fc.fallback_stack.face_count() > 0 {
+        gf = fc.fallback_stack.resolve(cp) >>> (err) {
+            _ := err
+            << empty_atlas_entry()
+        }
+        has_gf = true
+        if gf.glyph_id > 0 && !fc.fallback_stack.faces[gf.face_index].is_builtin {
+            ent := fc.ui_atlases[0].get_or_rasterize(&fc.fallback_stack, gf, size) >>> (err) {
+                _ := err
+                << empty_atlas_entry()
+            }
+            *out_ok = true
+            << ent
+        }
+    }
+    if fc.mono_stack.face_count() > 0 {
+        gm := fc.mono_stack.resolve(cp) >>> (err) {
+            _ := err
+            << empty_atlas_entry()
+        }
+        if gm.glyph_id > 0 {
+            ent := fc.ui_atlases[0].get_or_rasterize(&fc.mono_stack, gm, size) >>> (err) {
+                _ := err
+                << empty_atlas_entry()
+            }
+            *out_ok = true
+            << ent
+        }
+    }
+    if has_gf {
+        ent := fc.ui_atlases[0].get_or_rasterize(&fc.fallback_stack, gf, size) >>> (err) {
+            _ := err
+            << empty_atlas_entry()
+        }
+        *out_ok = true
+        << ent
+    }
+    << empty_atlas_entry()
+}
+
+fn (fc $&FontContext) resolve_mono_entry(cp int, size f64, out_ok $&bool) font.AtlasEntry {
+    *out_ok = false
+    if fc.mono_atlases.len == 0 { << empty_atlas_entry() }
+    if fc.mono_stack.face_count() > 0 {
+        gm := fc.mono_stack.resolve(cp) >>> (err) {
+            _ := err
+            << empty_atlas_entry()
+        }
+        if gm.glyph_id > 0 {
+            ent := fc.mono_atlases[0].get_or_rasterize(&fc.mono_stack, gm, size) >>> (err) {
+                _ := err
+                << empty_atlas_entry()
+            }
+            *out_ok = true
+            << ent
+        }
+    }
+    if fc.fallback_stack.face_count() > 0 {
+        gf := fc.fallback_stack.resolve(cp) >>> (err) {
+            _ := err
+            << empty_atlas_entry()
+        }
+        ent := fc.mono_atlases[0].get_or_rasterize(&fc.fallback_stack, gf, size) >>> (err) {
+            _ := err
+            << empty_atlas_entry()
+        }
+        *out_ok = true
+        << ent
+    }
+    << empty_atlas_entry()
+}
+
+fn empty_atlas_entry() font.AtlasEntry {
+    << font.AtlasEntry{
+        font_id: 0, glyph_id: 0, px_size_q: 0,
+        x: 0, y: 0, w: 0, h: 0,
+        offset_x: 0, offset_y: 0, advance_x: 0.0,
+        u0: 0.0, v0: 0.0, u1: 0.0, v1: 0.0,
+        has_ink: false
+    }
+}
+
+fn (fc &FontContext) ui_line_metrics(size f64) font.LineMetrics {
+    if fc.ui_stack.face_count() > 0 {
+        << fc.ui_stack.line_metrics(size) >>> (err) {
+            _ := err
+            << fc.fallback_stack.line_metrics(size) >>> (e2) {
+                _ := e2
+                << font.LineMetrics{ascent: size * 0.8, descent: -size * 0.2, line_gap: 0.0, line_height: size}
+            }
+        }
+    }
+    << fc.fallback_stack.line_metrics(size) >>> (err) {
+        _ := err
+        << font.LineMetrics{ascent: size * 0.8, descent: -size * 0.2, line_gap: 0.0, line_height: size}
+    }
+}
+
+fn (fc &FontContext) mono_line_metrics(size f64) font.LineMetrics {
+    if fc.mono_stack.face_count() > 0 {
+        << fc.mono_stack.line_metrics(size) >>> (err) {
+            _ := err
+            << fc.fallback_stack.line_metrics(size) >>> (e2) {
+                _ := e2
+                << font.LineMetrics{ascent: size * 0.8, descent: -size * 0.2, line_gap: 0.0, line_height: size}
+            }
+        }
+    }
+    << fc.fallback_stack.line_metrics(size) >>> (err) {
+        _ := err
+        << font.LineMetrics{ascent: size * 0.8, descent: -size * 0.2, line_gap: 0.0, line_height: size}
+    }
 }
 
 pub fn (fc $&FontContext) apply_typography(new_size int, line_pct int, width_pct int) bool {
@@ -179,21 +308,16 @@ pub fn (fc $&FontContext) apply_typography(new_size int, line_pct int, width_pct
         << true
     }
 
-    lm := fc.mono_stack.line_metrics(px) >>> (err) {
-        _ := err
-        fc.cell_w = pcore.max_i(6, (base_w * cw_p + 50) / 100)
-        fc.cell_h = pcore.max_i(sz + 2, (base_h * lh + 50) / 100)
-        fc.ascent = asc + (fc.cell_h - base_h) / 2
-        << true
-    }
+    lm := fc.mono_line_metrics(px)
     natural_h := pcore.max_i(sz + 1, int(lm.ascent - lm.descent + lm.line_gap + 1.0))
     scaled_h := pcore.max_i(sz + 2, (natural_h * lh + 50) / 100)
     extra_y := pcore.max_i(0, scaled_h - natural_h)
     fc.cell_h = scaled_h
     fc.ascent = pcore.max_i(10, int(lm.ascent + 0.5) + extra_y / 2)
 
-    m_ent := fc.mono_atlases[0].get_codepoint(&fc.mono_stack, 77, px) >>> (err) {
-        _ := err
+    $m_ok := false
+    m_ent := fc.resolve_mono_entry(77, px, $&m_ok)
+    if !m_ok {
         fc.cell_w = pcore.max_i(6, (base_w * cw_p + 50) / 100)
         << true
     }
@@ -277,10 +401,9 @@ pub fn (fc $&FontContext) draw_mono_cp(
     cy1 int
 ) {
     if !fc.ready || fc.mono_atlases.len == 0 || cp <= 32 { << }
-    entry := fc.mono_atlases[0].get_codepoint(&fc.mono_stack, cp, fc.mono_px) >>> (err) {
-        _ := err
-        <<
-    }
+    $e_ok := false
+    entry := fc.resolve_mono_entry(cp, fc.mono_px, $&e_ok)
+    if !e_ok { << }
     adv := int(entry.advance_x + 0.5)
     $pad_x := 0
     if span_w > adv && adv > 0 {
@@ -318,10 +441,7 @@ pub fn (fc $&FontContext) draw_ui_text(
     cy1 int
 ) int {
     if !fc.ready || fc.ui_atlases.len == 0 || text.len == 0 || alpha <= 0 { << x }
-    lm := fc.ui_stack.line_metrics(size) >>> (err) {
-        _ := err
-        << x
-    }
+    lm := fc.ui_line_metrics(size)
     baseline := y + int(lm.ascent + 0.5)
     $pen_x := f64(x)
     $pos := 0
@@ -332,10 +452,9 @@ pub fn (fc $&FontContext) draw_ui_text(
         if step <= 0 { <- }
         pos += step
         if cp < 32 { -> }
-        entry := fc.ui_atlases[0].get_codepoint(&fc.ui_stack, cp, size) >>> (err) {
-            _ := err
-            ->
-        }
+        $e_ok := false
+        entry := fc.resolve_ui_entry(cp, size, $&e_ok)
+        if !e_ok { -> }
         blit_glyph_entry(
             raster,
             &fc.ui_atlases[0],
@@ -362,10 +481,7 @@ pub fn (fc $&FontContext) draw_ui_text(
 
 pub fn (fc $&FontContext) ui_box_text_y(box_y int, box_h int, size f64) int {
     if !fc.ready { << box_y + (box_h - int(size + 0.5)) / 2 }
-    lm := fc.ui_stack.line_metrics(size) >>> (err) {
-        _ := err
-        << box_y + (box_h - int(size + 0.5)) / 2
-    }
+    lm := fc.ui_line_metrics(size)
     full_h := lm.ascent - lm.descent
     << int(f64(box_y) + (f64(box_h) - full_h) * 0.5 + 0.5)
 }
@@ -384,8 +500,9 @@ pub fn (fc $&FontContext) draw_ui_icon(
     if !fc.ready || fc.ui_atlases.len == 0 || cp <= 32 || alpha <= 0 || box_w <= 0 || box_h <= 0 {
         << false
     }
-    entry := fc.ui_atlases[0].get_codepoint(&fc.ui_stack, cp, size) >>> (err) {
-        _ := err
+    $e_ok := false
+    entry := fc.resolve_ui_entry(cp, size, $&e_ok)
+    if !e_ok {
         << false
     }
     if !entry.has_ink {
@@ -423,10 +540,9 @@ pub fn (fc $&FontContext) ui_text_width_ex(size f64, text &string, bold bool) in
         if step <= 0 { <- }
         pos += step
         if cp < 32 { -> }
-        entry := fc.ui_atlases[0].get_codepoint(&fc.ui_stack, cp, size) >>> (err) {
-            _ := err
-            ->
-        }
+        $e_ok := false
+        entry := fc.resolve_ui_entry(cp, size, $&e_ok)
+        if !e_ok { -> }
         $adv := entry.advance_x
         if cp == 32 && adv < size * 0.32 { adv = size * 0.32 }
         if size <= 12.5 { adv += 0.25 }
@@ -461,8 +577,9 @@ pub fn (fc $&FontContext) ellipsize_ui_text_ex(size f64, text &string, max_px in
         if step <= 0 { <- }
         $adv := size * 0.5
         if fc.ready && fc.ui_atlases.len > 0 {
-            entry := fc.ui_atlases[0].get_codepoint(&fc.ui_stack, cp, size) >>> (err) {
-                _ := err
+            $e_ok := false
+            entry := fc.resolve_ui_entry(cp, size, $&e_ok)
+            if !e_ok {
                 << (*text)[0:last_ok] + ell
             }
             adv = entry.advance_x

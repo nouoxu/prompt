@@ -7,6 +7,10 @@ plat #prompt/platform
 
 fn (a $&PromptApp) handle_modal_key_down(key int, mods int, is_mac bool, has_shift bool, handled $&bool) bool {
     *handled = true
+    if a.tab_drag.active && key == 27 {
+        << cancel_tab_drag(a)
+    }
+
     if a.paste_dlg_open {
         if key == 13 { a.commit_paste_dialog(false) }
         else if key == 9 { a.commit_paste_dialog(true) }
@@ -235,6 +239,9 @@ pub fn (a &PromptApp) matches_any_workspace_chord(key int, mods int) bool {
             << true
         }
     }
+    if key == 9 && (mods & pcore.MOD_CTRL) != 0 && (mods & (pcore.MOD_CMD | pcore.MOD_ALT)) == 0 {
+        << true
+    }
     if (mods & (pcore.MOD_CTRL | pcore.MOD_ALT)) == (pcore.MOD_CTRL | pcore.MOD_ALT) && (mods & pcore.MOD_CMD) == 0 {
         if key == pcore.KEY_UP || key == pcore.KEY_DOWN || key == pcore.KEY_LEFT || key == pcore.KEY_RIGHT || key == 99 || key == 67 || key == 13 || key == 8 || key == 127 {
             << true
@@ -395,6 +402,11 @@ pub fn (a $&PromptApp) handle_key_down(key int, mods int) bool {
     }
     if pcore.chord_matches(a.cfg.keys.split_v, key, mods, is_mac) {
         _ := a.split_active_pane(true)
+        << true
+    }
+
+    if key == 9 && (mods & pcore.MOD_CTRL) != 0 && (mods & (pcore.MOD_CMD | pcore.MOD_ALT)) == 0 {
+        a.cycle_tab(pcore.sel_i(has_shift, -1, 1))
         << true
     }
 
