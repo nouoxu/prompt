@@ -2,7 +2,7 @@
   "id": "prompt",
   "name": "Prompt",
   "domain": "https://prompt.xulang.org",
-  "repo": "https://github.com/xulang-org/prompt",
+  "repo": "https://github.com/xu-language/prompt",
   "category": "system",
   "status": "active",
   "accent_dark": "#FF385C",
@@ -29,12 +29,13 @@
     { "href": "/", "label": { "en": "Overview", "zh": "概览" } },
     { "href": "/docs/", "label": { "en": "Docs", "zh": "文档" } },
     { "href": "/xush/", "label": { "en": "xush Shell", "zh": "xush Shell" } },
-    { "href": "/targets/", "label": { "en": "Targets", "zh": "多端矩阵" } }
+    { "href": "/targets/", "label": { "en": "Targets", "zh": "多端矩阵" } },
+    { "href": "/install/", "label": { "en": "Install", "zh": "下载安装" } }
   ],
   "ctas": [
+    { "href": "/install/", "label": { "en": "Download & Install", "zh": "下载与安装" } },
     { "href": "/docs/readme/", "label": { "en": "Documentation", "zh": "架构与文档" } },
-    { "href": "/xush/", "label": { "en": "xush Shell", "zh": "xush Shell" } },
-    { "href": "/targets/", "label": { "en": "Platform Matrix", "zh": "多端矩阵" } }
+    { "href": "/xush/", "label": { "en": "xush Shell", "zh": "xush Shell" } }
   ],
   "showcase": {
     "type": "gallery",
@@ -118,14 +119,14 @@
     }
   ],
   "quickstart": {
-    "title": { "en": "Install via Homebrew, Build & Run Self-Tests", "zh": "Homebrew 安装、编译与自检" },
-    "link": "/docs/readme/",
-    "link_label": { "en": "Full Docs", "zh": "完整文档" },
+    "title": { "en": "Install Desktop App & Launch from Launchpad / Dock", "zh": "安装桌面应用并直接从启动台 / 程序坞打开" },
+    "link": "/install/",
+    "link_label": { "en": "Install Guide", "zh": "安装指南" },
     "lang": "sh",
     "lines": [
-      "brew install xulang-org/tap/prompt",
-      "prompt --version && prompt --smoke && xush --version",
-      "make build && make test && make check"
+      "# macOS (recommended): installs /Applications/Prompt.app (no other terminal needed to open it)",
+      "brew install --cask xu-language/tap/prompt",
+      "# Or build & install locally: make install-app  (Windows: double-click prompt.exe, Linux: ./install-desktop.sh)"
     ]
   },
   "bridge": {
@@ -157,8 +158,17 @@
       "title": { "en": "Multi-Platform Matrix", "zh": "多端运行目标矩阵" },
       "summary": { "en": "12 release artifacts spanning macOS, Linux, Windows, and XUOS Ring-3.", "zh": "覆盖 macOS、Linux、Windows 与 XUOS Ring-3 的 12 个发布产物。" },
       "html": {
-        "en": "<h1>Multi-Platform &amp; Release Matrix</h1><div class=\"table-scroll\"><table><thead><tr><th>Target</th><th>PTY Backend</th><th>Display / Window</th><th>Release Archive</th></tr></thead><tbody><tr><td><code>macos-arm64</code> / <code>macos-x64</code></td><td>POSIX <code>openpty</code> + <code>xush</code></td><td><code>#window</code> / Metal translucent</td><td><code>prompt-*-macos-*.tar.gz</code> + <code>Prompt.app</code></td></tr><tr><td><code>linux-x64</code> / <code>linux-arm64</code></td><td>POSIX <code>openpty</code> + <code>xush</code></td><td><code>#window</code> (X11) / headless</td><td><code>prompt-*-linux-*.tar.gz</code></td></tr><tr><td><code>linux-riscv64</code> / <code>linux-loongarch64</code></td><td>POSIX <code>openpty</code> + <code>xush</code></td><td><code>#window</code> / headless</td><td><code>prompt-*-linux-*.tar.gz</code></td></tr><tr><td><code>windows-x64</code> / <code>windows-arm64</code></td><td>ConPTY + pipe fallback + <code>xush.exe</code></td><td><code>#window</code> (Win32) / headless</td><td><code>prompt-*-windows-*.zip</code></td></tr><tr><td><code>xuos-x64</code> / <code>xuos-arm64</code></td><td>Ring-3 <code>XuChannel</code> + <code>xush</code></td><td><code>XuRing</code> + VMO framebuffer</td><td><code>prompt-*-xuos-*.tar.gz</code> (<code>.xex</code>)</td></tr></tbody></table></div>",
-        "zh": "<h1>多端编译与发布矩阵</h1><div class=\"table-scroll\"><table><thead><tr><th>目标平台</th><th>PTY 后端</th><th>窗口 / 显示</th><th>发布产物</th></tr></thead><tbody><tr><td><code>macos-arm64</code> / <code>macos-x64</code></td><td>POSIX <code>openpty</code> + <code>xush</code></td><td><code>#window</code> / Metal 真透窗</td><td><code>prompt-*-macos-*.tar.gz</code> + <code>Prompt.app</code></td></tr><tr><td><code>linux-x64</code> / <code>linux-arm64</code></td><td>POSIX <code>openpty</code> + <code>xush</code></td><td><code>#window</code> (X11) / 无头</td><td><code>prompt-*-linux-*.tar.gz</code></td></tr><tr><td><code>linux-riscv64</code> / <code>linux-loongarch64</code></td><td>POSIX <code>openpty</code> + <code>xush</code></td><td><code>#window</code> / 无头</td><td><code>prompt-*-linux-*.tar.gz</code></td></tr><tr><td><code>windows-x64</code> / <code>windows-arm64</code></td><td>ConPTY + 管道回退 + <code>xush.exe</code></td><td><code>#window</code> (Win32) / 无头</td><td><code>prompt-*-windows-*.zip</code></td></tr><tr><td><code>xuos-x64</code> / <code>xuos-arm64</code></td><td>Ring-3 <code>XuChannel</code> + <code>xush</code></td><td><code>XuRing</code> + VMO 帧缓冲</td><td><code>prompt-*-xuos-*.tar.gz</code> (<code>.xex</code>)</td></tr></tbody></table></div>"
+        "en": "<h1>Multi-Platform &amp; Release Matrix</h1><div class=\"table-scroll\"><table><thead><tr><th>Target</th><th>PTY Backend</th><th>Display / Window</th><th>Release Archive</th></tr></thead><tbody><tr><td><code>macos-arm64</code> / <code>macos-x64</code></td><td>POSIX <code>openpty</code> + <code>xush</code></td><td><code>#window</code> / Metal translucent</td><td><code>Prompt-*-macos-*.dmg</code> / <code>.pkg</code> + <code>Prompt.app</code></td></tr><tr><td><code>linux-x64</code> / <code>linux-arm64</code></td><td>POSIX <code>openpty</code> + <code>xush</code></td><td><code>#window</code> (X11) / headless</td><td><code>prompt-*-linux-*.tar.gz</code></td></tr><tr><td><code>linux-riscv64</code> / <code>linux-loongarch64</code></td><td>POSIX <code>openpty</code> + <code>xush</code></td><td><code>#window</code> / headless</td><td><code>prompt-*-linux-*.tar.gz</code></td></tr><tr><td><code>windows-x64</code> / <code>windows-arm64</code></td><td>ConPTY + pipe fallback + <code>xush.exe</code></td><td><code>#window</code> (Win32 GUI) / headless</td><td><code>prompt-*-windows-*.zip</code></td></tr><tr><td><code>xuos-x64</code> / <code>xuos-arm64</code></td><td>Ring-3 <code>XuChannel</code> + <code>xush</code></td><td><code>XuRing</code> + VMO framebuffer</td><td><code>prompt-*-xuos-*.tar.gz</code> (<code>.xex</code>)</td></tr></tbody></table></div>",
+        "zh": "<h1>多端编译与发布矩阵</h1><div class=\"table-scroll\"><table><thead><tr><th>目标平台</th><th>PTY 后端</th><th>窗口 / 显示</th><th>发布产物</th></tr></thead><tbody><tr><td><code>macos-arm64</code> / <code>macos-x64</code></td><td>POSIX <code>openpty</code> + <code>xush</code></td><td><code>#window</code> / Metal 真透窗</td><td><code>Prompt-*-macos-*.dmg</code> / <code>.pkg</code> + <code>Prompt.app</code></td></tr><tr><td><code>linux-x64</code> / <code>linux-arm64</code></td><td>POSIX <code>openpty</code> + <code>xush</code></td><td><code>#window</code> (X11) / 无头</td><td><code>prompt-*-linux-*.tar.gz</code></td></tr><tr><td><code>linux-riscv64</code> / <code>linux-loongarch64</code></td><td>POSIX <code>openpty</code> + <code>xush</code></td><td><code>#window</code> / 无头</td><td><code>prompt-*-linux-*.tar.gz</code></td></tr><tr><td><code>windows-x64</code> / <code>windows-arm64</code></td><td>ConPTY + 管道回退 + <code>xush.exe</code></td><td><code>#window</code> (Win32 GUI) / 无头</td><td><code>prompt-*-windows-*.zip</code></td></tr><tr><td><code>xuos-x64</code> / <code>xuos-arm64</code></td><td>Ring-3 <code>XuChannel</code> + <code>xush</code></td><td><code>XuRing</code> + VMO 帧缓冲</td><td><code>prompt-*-xuos-*.tar.gz</code> (<code>.xex</code>)</td></tr></tbody></table></div>"
+      }
+    },
+    {
+      "slug": "install",
+      "title": { "en": "Download & Install", "zh": "下载与安装" },
+      "summary": { "en": "Native desktop installers (.dmg/.pkg, Windows GUI exe, Linux launcher) plus optional CLI & build-from-source.", "zh": "原生桌面安装包（macOS .dmg/.pkg、Windows 无黑框 exe、Linux 桌面图标）及可选 CLI 与源码编译。" },
+      "html": {
+        "en": "<h1>Download &amp; Install Prompt</h1><p class=\"xu-hero-lead\" style=\"margin:0 0 24px;max-width:none;\">Install <strong>Prompt</strong> as a native desktop app — launch directly from Launchpad, Spotlight, <code>/Applications</code>, Dock, Windows Start Menu, or Linux Application Grid without needing another terminal first. Every release on <a href=\"https://github.com/xu-language/prompt/releases/latest\" target=\"_blank\" rel=\"noopener noreferrer\">GitHub Releases</a> is SHA-256 verified.</p><section class=\"xu-panel\" style=\"margin-bottom:20px;\"><div class=\"xu-panel-head\"><span>macOS Desktop App (Recommended)</span><span>Launchpad · Spotlight · Dock</span></div><pre><code>brew install --cask xu-language/tap/prompt\n# Or download Prompt-*-macos-*.dmg / Prompt-*-macos-*.pkg from GitHub Releases\n# From source: git clone https://github.com/xu-language/prompt.git &amp;&amp; cd prompt &amp;&amp; make install-app</code></pre></section><div class=\"table-scroll\"><table><thead><tr><th>Platform / Target</th><th>Artifact</th><th>Desktop Launch</th></tr></thead><tbody><tr><td>macOS Apple Silicon (<code>macos-arm64</code>)</td><td><code>Prompt-0.1.2-macos-arm64.dmg</code> / <code>.pkg</code> / <code>-app.tar.gz</code></td><td>Signed <code>Prompt.app</code> with <code>Prompt.icns</code> (starts in <code>$HOME</code>; links <code>prompt</code> &amp; <code>xush</code> CLIs)</td></tr><tr><td>macOS Intel (<code>macos-x64</code>)</td><td><code>Prompt-0.1.2-macos-x64.dmg</code> / <code>.pkg</code> / <code>-app.tar.gz</code></td><td>Signed <code>Prompt.app</code> with <code>Prompt.icns</code></td></tr><tr><td>Windows (<code>windows-x64</code> / <code>windows-arm64</code>)</td><td><code>prompt-0.1.2-windows-*.zip</code></td><td>Unzip and double-click <code>prompt.exe</code> (native <code>WINDOWS_GUI</code> subsystem, no extra console popup; <code>xush.exe</code> remains CLI)</td></tr><tr><td>Linux (<code>x64</code> / <code>arm64</code> / <code>riscv64</code> / <code>loongarch64</code>)</td><td><code>prompt-0.1.2-linux-*.tar.gz</code></td><td>Run <code>./install-desktop.sh</code> to install launcher icon &amp; <code>prompt.desktop</code></td></tr><tr><td>XUOS (<code>xuos-x64</code> / <code>xuos-arm64</code>)</td><td><code>prompt-0.1.2-xuos-*.tar.gz</code></td><td>Freestanding Ring-3 <code>.xex</code> + <code>manifest.xun</code></td></tr></tbody></table></div><section class=\"xu-panel\" style=\"margin-top:20px;\"><div class=\"xu-panel-head\"><span>Optional CLI &amp; Headless Formula</span><span>Xu SDK v0.21.3</span></div><pre><code>brew install xu-language/tap/prompt     # Linux / headless CLI only\nprompt --version &amp;&amp; prompt --smoke &amp;&amp; xush --version\nmake build &amp;&amp; make test &amp;&amp; make install-app</code></pre></section>",
+        "zh": "<h1>下载与安装 Prompt（令台）</h1><p class=\"xu-hero-lead\" style=\"margin:0 0 24px;max-width:none;\">像原生桌面终端一样直接点击打开 <strong>Prompt（令台）</strong>：macOS 可直接从启动台、聚焦搜索、<code>/Applications</code> 或程序坞启动（无需先打开另一个终端）；Windows 双击无额外黑框弹窗；Linux 注册到系统应用菜单。所有 <a href=\"https://github.com/xu-language/prompt/releases/latest\" target=\"_blank\" rel=\"noopener noreferrer\">GitHub Releases</a> 发行包均经 SHA-256 校验。</p><section class=\"xu-panel\" style=\"margin-bottom:20px;\"><div class=\"xu-panel-head\"><span>macOS 桌面应用安装（推荐）</span><span>启动台 · Spotlight · 程序坞</span></div><pre><code>brew install --cask xu-language/tap/prompt\n# 或从 GitHub Releases 下载 Prompt-*-macos-*.dmg / Prompt-*-macos-*.pkg 双击安装\n# 源码直装：git clone https://github.com/xu-language/prompt.git &amp;&amp; cd prompt &amp;&amp; make install-app</code></pre></section><div class=\"table-scroll\"><table><thead><tr><th>平台 / 目标架构</th><th>发行包</th><th>桌面启动方式</th></tr></thead><tbody><tr><td>macOS Apple Silicon (<code>macos-arm64</code>)</td><td><code>Prompt-0.1.2-macos-arm64.dmg</code> / <code>.pkg</code> / <code>-app.tar.gz</code></td><td>内置 <code>Prompt.icns</code> 的签名 <code>Prompt.app</code>（默认打开于 <code>$HOME</code>，自动软链 <code>prompt</code> 与 <code>xush</code> CLI）</td></tr><tr><td>macOS Intel (<code>macos-x64</code>)</td><td><code>Prompt-0.1.2-macos-x64.dmg</code> / <code>.pkg</code> / <code>-app.tar.gz</code></td><td>内置 <code>Prompt.icns</code> 的签名 <code>Prompt.app</code></td></tr><tr><td>Windows (<code>windows-x64</code> / <code>windows-arm64</code>)</td><td><code>prompt-0.1.2-windows-*.zip</code></td><td>解压后双击 <code>prompt.exe</code>（原生 <code>WINDOWS_GUI</code> 子系统，不弹出多余 <code>cmd.exe</code> 黑框；<code>xush.exe</code> 保留控制台模式）</td></tr><tr><td>Linux (<code>x64</code> / <code>arm64</code> / <code>riscv64</code> / <code>loongarch64</code>)</td><td><code>prompt-0.1.2-linux-*.tar.gz</code></td><td>执行 <code>./install-desktop.sh</code> 一键注册桌面图标与 <code>prompt.desktop</code></td></tr><tr><td>XUOS (<code>xuos-x64</code> / <code>xuos-arm64</code>)</td><td><code>prompt-0.1.2-xuos-*.tar.gz</code></td><td>独立 Ring-3 <code>.xex</code> 与 <code>manifest.xun</code></td></tr></tbody></table></div><section class=\"xu-panel\" style=\"margin-top:20px;\"><div class=\"xu-panel-head\"><span>可选命令行与无头安装</span><span>Xu SDK v0.21.3</span></div><pre><code>brew install xu-language/tap/prompt     # Linux / 无头环境仅 CLI 安装\nprompt --version &amp;&amp; prompt --smoke &amp;&amp; xush --version\nmake build &amp;&amp; make test &amp;&amp; make install-app</code></pre></section>"
       }
     }
   ]

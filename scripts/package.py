@@ -10,6 +10,7 @@ from pathlib import Path
 import platform
 import re
 import shutil
+import struct
 import subprocess
 import tarfile
 import tempfile
@@ -159,6 +160,55 @@ def macos_pkg_name(version: str, target: str) -> str:
     return f"Prompt-{version}-{target}.pkg"
 
 
+ICNS_PNG_TYPES = (
+    (16, b"icp4"),
+    (32, b"icp5"),
+    (64, b"icp6"),
+    (128, b"ic07"),
+    (256, b"ic08"),
+    (512, b"ic09"),
+    (1024, b"ic10"),
+)
+
+
+def build_icns_from_svg(svg_path: Path, icns_out: Path) -> bool:
+    """Render an SVG mark to a valid Apple .icns bundle (PNG chunks)."""
+    if not svg_path.is_file():
+        return False
+    rsvg = shutil.which("rsvg-convert")
+    if not rsvg:
+        return False
+    chunks = bytearray()
+    with tempfile.TemporaryDirectory(prefix="xu-icns-") as tmp:
+        for size, ostype in ICNS_PNG_TYPES:
+            png_path = Path(tmp) / f"icon_{size}.png"
+            subprocess.run(
+                [rsvg, "-w", str(size), "-h", str(size), str(svg_path), "-o", str(png_path)],
+                check=True,
+            )
+            data = png_path.read_bytes()
+            chunks += ostype + struct.pack(">I", 8 + len(data)) + data
+    icns_out.write_bytes(b"icns" + struct.pack(">I", 8 + len(chunks)) + bytes(chunks))
+    return True
+
+
+def set_pe_gui_subsystem(exe_path: Path) -> None:
+    """Switch a PE32/PE32+ GUI executable from WINDOWS_CUI (3) to WINDOWS_GUI (2)."""
+    buf = bytearray(exe_path.read_bytes())
+    if len(buf) < 0x40 or buf[:2] != b"MZ":
+        raise SystemExit(f"Not a valid PE/MZ executable: {exe_path}")
+    pe_off = int.from_bytes(buf[0x3C:0x40], "little")
+    if pe_off + 24 + 70 > len(buf) or buf[pe_off:pe_off + 4] != b"PE\x00\x00":
+        raise SystemExit(f"Invalid PE header in {exe_path}")
+    opt_off = pe_off + 24
+    magic = int.from_bytes(buf[opt_off:opt_off + 2], "little")
+    if magic not in (0x10B, 0x20B):
+        raise SystemExit(f"Unsupported PE optional header magic {hex(magic)} in {exe_path}")
+    buf[opt_off + 64:opt_off + 68] = b"\x00\x00\x00\x00"
+    buf[opt_off + 68:opt_off + 70] = (2).to_bytes(2, "little")
+    exe_path.write_bytes(bytes(buf))
+
+
 def file_sha256(artifact: Path) -> str:
     h = hashlib.sha256()
     with artifact.open("rb") as f:
@@ -191,7 +241,9 @@ def stage_standalone_binaries(
     outputs: list[Path] = []
     dst_prompt = out_dir / standalone_prompt_name(target)
     shutil.copy2(prompt_bin, dst_prompt)
-    if not target.startswith("windows-") and not target.startswith("xuos-"):
+    if target.startswith("windows-"):
+        set_pe_gui_subsystem(dst_prompt)
+    elif not target.startswith("xuos-"):
         dst_prompt.chmod(0o755)
     if target.startswith("macos-") and platform.system() == "Darwin" and shutil.which("codesign"):
         subprocess.run(["codesign", "--force", "--sign", "-", str(dst_prompt)], check=True)
@@ -244,6 +296,10 @@ def build_macos_app(
         if cfg_src.is_file():
             shutil.copy2(cfg_src, res_dir / "config.xun")
 
+        icon_entry = ""
+        if build_icns_from_svg(ROOT / "site" / "assets" / "prompt_mark.svg", res_dir / "Prompt.icns"):
+            icon_entry = "    <key>CFBundleIconFile</key>\n    <string>Prompt</string>\n"
+
         plist = f"""<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
@@ -254,7 +310,7 @@ def build_macos_app(
     <string>Prompt</string>
     <key>CFBundleExecutable</key>
     <string>prompt</string>
-    <key>CFBundleIdentifier</key>
+{icon_entry}    <key>CFBundleIdentifier</key>
     <string>org.xulang.prompt</string>
     <key>CFBundleInfoDictionaryVersion</key>
     <string>6.0</string>
@@ -266,6 +322,8 @@ def build_macos_app(
     <string>{version}</string>
     <key>CFBundleVersion</key>
     <string>{version}</string>
+    <key>LSMinimumSystemVersion</key>
+    <string>12.0</string>
     <key>NSHighResolutionCapable</key>
     <true/>
 </dict>
@@ -353,7 +411,9 @@ def build_portable_dist(
 
         dst_prompt = stage / bin_name
         shutil.copy2(prompt_bin, dst_prompt)
-        if not target.startswith("windows-") and not target.startswith("xuos-"):
+        if target.startswith("windows-"):
+            set_pe_gui_subsystem(dst_prompt)
+        elif not target.startswith("xuos-"):
             dst_prompt.chmod(0o755)
         if target.startswith("macos-") and platform.system() == "Darwin" and shutil.which("codesign"):
             subprocess.run(["codesign", "--force", "--sign", "-", str(dst_prompt)], check=True)
@@ -373,6 +433,9 @@ def build_portable_dist(
         if target.startswith("xuos-"):
             shutil.copy2(ROOT / "manifest.xun", stage / "manifest.xun")
         if target.startswith("linux-"):
+            icon_src = ROOT / "site" / "assets" / "prompt_mark.svg"
+            if icon_src.is_file():
+                shutil.copy2(icon_src, stage / "prompt.svg")
             desktop = (
                 "[Desktop Entry]\n"
                 "Type=Application\n"
@@ -380,10 +443,35 @@ def build_portable_dist(
                 "GenericName=Terminal Emulator\n"
                 "Comment=Pure-Xu GPU/Framebuffer Terminal Emulator & xush Shell\n"
                 "Exec=prompt %U\n"
+                "Icon=prompt\n"
                 "Terminal=false\n"
                 "Categories=System;TerminalEmulator;\n"
             )
             (stage / "prompt.desktop").write_text(desktop, encoding="utf-8")
+            installer = """#!/bin/sh
+set -eu
+SRC_DIR="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"
+APP_DIR="$HOME/.local/opt/prompt"
+BIN_DIR="$HOME/.local/bin"
+ICON_DIR="$HOME/.local/share/icons/hicolor/scalable/apps"
+APPS_DIR="$HOME/.local/share/applications"
+mkdir -p "$APP_DIR" "$BIN_DIR" "$ICON_DIR" "$APPS_DIR"
+rm -rf "$APP_DIR"/*
+cp -R "$SRC_DIR"/* "$APP_DIR/"
+ln -sf "$APP_DIR/prompt" "$BIN_DIR/prompt"
+if [ -f "$APP_DIR/xush" ]; then
+  ln -sf "$APP_DIR/xush" "$BIN_DIR/xush"
+fi
+if [ -f "$APP_DIR/prompt.svg" ]; then
+  cp "$APP_DIR/prompt.svg" "$ICON_DIR/prompt.svg"
+fi
+sed "s|^Exec=.*|Exec=$APP_DIR/prompt %U|" "$APP_DIR/prompt.desktop" > "$APPS_DIR/prompt.desktop"
+command -v update-desktop-database >/dev/null 2>&1 && update-desktop-database "$APPS_DIR" || true
+echo "Installed Prompt to $APP_DIR (launcher: $APPS_DIR/prompt.desktop)"
+"""
+            inst_path = stage / "install-desktop.sh"
+            inst_path.write_text(installer, encoding="utf-8")
+            inst_path.chmod(0o755)
 
         if make_archive:
             sums_file = out_dir / "SHA256SUMS.txt"
@@ -516,7 +604,7 @@ def assemble_release(
         "## Install via Homebrew (macOS / Linux)",
         "",
         "```sh",
-        "brew install xulang-org/tap/prompt",
+        "brew install xu-language/tap/prompt",
         "```",
         "",
         "## Checksum Verification",

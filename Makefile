@@ -22,7 +22,7 @@ endif
 APP_SRCS := $(shell find . -maxdepth 3 -name '*.xu' ! -path './tests/*' ! -name '*_test.xu') xu.xun
 OUT ?= build/screenshot.png
 
-.PHONY: all build prompt xush run smoke bench screenshot test verify-layering verify-version verify-standalone check macos-arm64 macos-x64 linux-x64 linux-arm64 linux-riscv64 linux-loongarch64 windows-x64 windows-arm64 xuos-x64 xuos-arm64 all-targets clean
+.PHONY: all build prompt xush app install-app run smoke bench screenshot test verify-layering verify-version verify-standalone check macos-arm64 macos-x64 linux-x64 linux-arm64 linux-riscv64 linux-loongarch64 windows-x64 windows-arm64 xuos-x64 xuos-arm64 all-targets clean
 
 all: build
 
@@ -151,6 +151,12 @@ build/prompt-arm64.xex: $(APP_SRCS)
 	$(XU) build --target=xuos-arm64 . -o $@
 
 all-targets: macos-arm64 macos-x64 linux-x64 linux-arm64 linux-riscv64 linux-loongarch64 windows-x64 windows-arm64 xuos-x64 xuos-arm64
+
+app: $(PROMPT_BIN) $(XUSH_BIN)
+	python3 scripts/package.py --target host --bin $(PROMPT_BIN) --xush-bin $(XUSH_BIN) --macos-app --keep-app build/Prompt.app
+
+install-app: $(PROMPT_BIN) $(XUSH_BIN)
+	python3 scripts/package.py --target host --bin $(PROMPT_BIN) --xush-bin $(XUSH_BIN) --macos-app --keep-app /Applications/Prompt.app
 
 clean:
 	rm -rf build

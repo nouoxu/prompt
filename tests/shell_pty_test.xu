@@ -714,12 +714,12 @@ fn test_lifted_connected_tabs(s $&TestSuite) {
     cfg.chrome_style = pcore.CHROME_FULL
     cfg.tab_bar_mode = pcore.TABBAR_TOP
     cfg.background_opacity_pct = 100
-    $app := papp.app_new(1120, 700, cfg, "/workspace/xulang-org/prompt")
+    $app := papp.app_new(1120, 700, cfg, "/workspace/xu-language/prompt")
     $raster := plat.sw_raster_new(1120, 700)
     $fonts := prend.font_context_new(14, false)
 
     // Concise basename label
-    app.panes[0].term.osc.cwd = "/workspace/xulang-org/prompt"
+    app.panes[0].term.osc.cwd = "/workspace/xu-language/prompt"
     app.panes[0].term.osc.window_title = ""
     s.check(app.resolved_tab_title(0) == "prompt", "lifted tab uses concise directory basename 'prompt'")
 

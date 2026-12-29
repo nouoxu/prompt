@@ -29,10 +29,26 @@
 - **Shell 与转义序列实时联动**：在 `xush` 或 `~/.xushrc`（启动时完整保留 `ui` 等命令产生的 OSC 输出）中执行 `ui theme|profile|chrome|tabbar|font|font-family|cellwidth|opacity|pin|snap|visor|magnetic_snap|locale|scrollbar|scrollback|osc52|paste-sanitize|blink|bell|copy-select|bold-bright|highlight|autosuggest|shell|title|bg|fg|cursor-color|selection|accent|ansi|save|reset`；通过 `$PROMPT`/`$PS1`（支持 `\u`/`\h`/`\w`/`\W`/`\g`/`\?`/`\$`）或 `fn xush_prompt()` 定制提示符；或由任意程序发送 `OSC 1337;SetProfile=...`、`OSC 4/104` 与 `OSC 10-12/110-112` 动态改色。
 - **CLI 启动参数**：`--config <path.xun>`、`--shell <xush|system|/path>`、`--cwd <dir>`、`--theme <name>`、`--profile <name>`、`--chrome <full|compact|zen>`、`--font-family <name|/path.ttf>`、`--font-size <px>`、`--opacity <10..100>`、`--pin`、`--visor`、`--snap <mode>`、`--locale <tag>`、`--window-size <WxH>`、`--prefs`、`--palette`、`--toolbelt`。
 
+## 桌面应用安装与启动
+
+将 **Prompt（令台）** 作为原生桌面终端安装，可直接从 **启动台 / 聚焦搜索 / `/Applications` / 程序坞** 点击打开，无需先开另一个终端：
+
+- **macOS（推荐）**：
+  ```bash
+  brew install --cask xu-language/tap/prompt
+  ```
+  或前往 [GitHub Releases](https://github.com/xu-language/prompt/releases/latest) 下载 `Prompt-*-macos-*.dmg` / `Prompt-*-macos-*.pkg` 双击安装。源码直装：`make install-app`（安装带 `Prompt.icns` 图标的 `/Applications/Prompt.app`，默认进入 `$HOME`）。
+- **Windows（`x64` / `arm64`）**：下载 `prompt-*-windows-*.zip` 解压后双击 `prompt.exe`（`IMAGE_SUBSYSTEM_WINDOWS_GUI`，不弹出多余 `cmd.exe` 黑框；`xush.exe` 保留控制台模式）。
+- **Linux（`x64` / `arm64` / `riscv64` / `loongarch64`）**：下载 `prompt-*-linux-*.tar.gz` 解压后执行 `./install-desktop.sh` 注册 `prompt.svg` 图标与 `prompt.desktop`。
+- **可选 CLI 安装**（Linux / 无头环境）：`brew install xu-language/tap/prompt`。
+
+完整下载说明请访问 [prompt.xulang.org/zh/install/](https://prompt.xulang.org/zh/install/)。
+
 ## 构建与门禁验证
 
 ```bash
 make build              # 构建宿主原生程序 build/prompt 与 build/xush
+make install-app        # 构建并安装 /Applications/Prompt.app（macOS）
 make test               # 运行 VT500 + PTY + xush + ZLE + 工作区全量回归测试（225 项断言）
 make smoke              # 运行无头自检与 xush 管道验证
 make check              # 执行 10 目标 prompt + 8 目标 xush 跨平台静态类型检查
@@ -52,4 +68,4 @@ Prompt 与 `xush` 遵循的终端模拟、Unicode、POSIX、ConPTY 与 RFC 标�
 
 ## 开源许可
 
-代码采用 [MIT 许可证](LICENSE) 发布（Copyright (c) 2026 xulang-org）；`assets/` 内置字体遵循 SIL OFL 1.1 / Apache 2.0 协议（详见 [`assets/FONT_LICENSE.txt`](assets/FONT_LICENSE.txt)）。
+代码采用 [MIT 许可证](LICENSE) 发布（Copyright (c) 2026 xu-language）；`assets/` 内置字体遵循 SIL OFL 1.1 / Apache 2.0 协议（详见 [`assets/FONT_LICENSE.txt`](assets/FONT_LICENSE.txt)）。

@@ -29,10 +29,26 @@ Prompt supports 4 live customization channels:
 - **Live Shell & Escape Sequences**: Run `ui theme|profile|chrome|tabbar|font|font-family|cellwidth|opacity|pin|snap|visor|magnetic_snap|locale|scrollbar|scrollback|osc52|paste-sanitize|blink|bell|copy-select|bold-bright|highlight|autosuggest|shell|title|bg|fg|cursor-color|selection|accent|ansi|save|reset` in `xush` (or inside `~/.xushrc` / `$XUSHRC`, whose OSC output is preserved on startup), customize prompts via `$PROMPT`/`$PS1` (`\u`, `\h`, `\w`, `\W`, `\g`, `\?`, `\$`) or `fn xush_prompt()`, or emit `OSC 1337;SetProfile=...`, `OSC 4/104`, and `OSC 10-12/110-112` from any CLI tool.
 - **CLI Flags**: `--config <path.xun>`, `--shell <xush|system|/path>`, `--cwd <dir>`, `--theme <name>`, `--profile <name>`, `--chrome <full|compact|zen>`, `--font-family <name|/path.ttf>`, `--font-size <px>`, `--opacity <10..100>`, `--pin`, `--visor`, `--snap <mode>`, `--locale <tag>`, `--window-size <WxH>`, `--prefs`, `--palette`, `--toolbelt`.
 
+## Desktop App Installation & Launch
+
+Install **Prompt (令台)** as a native desktop app — launch directly from **Launchpad / Spotlight / `/Applications` / Dock** without needing another terminal first:
+
+- **macOS (recommended)**:
+  ```bash
+  brew install --cask xu-language/tap/prompt
+  ```
+  Or download `Prompt-*-macos-*.dmg` / `Prompt-*-macos-*.pkg` from [GitHub Releases](https://github.com/xu-language/prompt/releases/latest). From source: `make install-app` (installs `/Applications/Prompt.app` with `Prompt.icns`, starting in `$HOME` automatically).
+- **Windows (`x64` / `arm64`)**: Download `prompt-*-windows-*.zip`, unzip, and double-click `prompt.exe` (`IMAGE_SUBSYSTEM_WINDOWS_GUI`, no extra `cmd.exe` popup; `xush.exe` remains console CLI).
+- **Linux (`x64` / `arm64` / `riscv64` / `loongarch64`)**: Download `prompt-*-linux-*.tar.gz`, extract, and run `./install-desktop.sh` to install `prompt.svg` and `prompt.desktop`.
+- **Optional CLI formula** (Linux / headless): `brew install xu-language/tap/prompt`.
+
+Full download table: [prompt.xulang.org/install/](https://prompt.xulang.org/install/).
+
 ## Build & Verification
 
 ```bash
 make build              # Build host binaries: build/prompt and build/xush
+make install-app        # Build & install /Applications/Prompt.app on macOS
 make test               # Run VT500 + PTY + xush + ZLE + Workspace regression suites (225 assertions)
 make smoke              # Run headless smoke self-test & xush pipeline check
 make check              # Typecheck all 10 prompt targets + 8 xush targets
@@ -52,4 +68,4 @@ Contributions are welcome — see [CONTRIBUTING.md](CONTRIBUTING.md). Prompt is 
 
 ## License
 
-[MIT License](LICENSE) — Copyright (c) 2026 xulang-org. Bundled fonts in `assets/` are licensed under SIL OFL 1.1 / Apache 2.0 (see [`assets/FONT_LICENSE.txt`](assets/FONT_LICENSE.txt)).
+[MIT License](LICENSE) — Copyright (c) 2026 xu-language. Bundled fonts in `assets/` are licensed under SIL OFL 1.1 / Apache 2.0 (see [`assets/FONT_LICENSE.txt`](assets/FONT_LICENSE.txt)).

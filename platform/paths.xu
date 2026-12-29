@@ -108,6 +108,23 @@ pub fn platform_host_locale_get() string {
     << "zh-CN"
 }
 
+fn read_bundled_config(name &string) string {
+    if xu_target_os() == PLAT_XUOS { << "" }
+    args := os.args()
+    if args.len == 0 || args[0].len == 0 { << "" }
+    exe_dir := plat_path_parent(&args[0])
+    if exe_dir.len == 0 { << "" }
+    c1 := plat_join_path(&exe_dir, name)
+    r1 := try_read(c1, "")
+    if r1.len > 0 { << r1 }
+    up_dir := plat_path_parent(&exe_dir)
+    if up_dir.len == 0 { << "" }
+    res_sub := "Resources"
+    res_dir := plat_join_path(&up_dir, &res_sub)
+    c2 := plat_join_path(&res_dir, name)
+    << try_read(c2, "")
+}
+
 pub fn platform_load_config_at(explicit_path string) pcore.PromptConfig {
     $exp := strings.trim_space(&explicit_path)
     if exp.len == 0 && xu_target_os() != PLAT_XUOS {
@@ -131,6 +148,11 @@ pub fn platform_load_config_at(explicit_path string) pcore.PromptConfig {
             chosen_path = user_path
             if local_raw.len > 0 {
                 raw = local_raw
+            } else {
+                bundled_raw := read_bundled_config(&name)
+                if bundled_raw.len > 0 {
+                    raw = bundled_raw
+                }
             }
         }
     }
@@ -215,7 +237,7 @@ pub fn platform_temp_dir() string {
 pub fn platform_initial_cwd() string {
     if xu_target_os() == PLAT_XUOS { << "/tmp" }
     pwd := os.getenv("PWD")
-    if pwd.len > 0 { << pwd }
+    if pwd.len > 0 && pwd != "/" { << pwd }
     home := os.getenv("HOME")
     if home.len > 0 { << home }
     uprof := os.getenv("USERPROFILE")
