@@ -68,6 +68,7 @@ pub struct PromptApp {
     pub pending_snap_mode int
     pub prefs_ui PrefsWidgetHost
     pub snap_ui SnapWidgetHost
+    pub upd UpdateUiState
     pub palette_open bool
     pub palette_query string
     pub palette_sel int
@@ -94,6 +95,7 @@ pub fn app_new(w int, h int, cfg pcore.PromptConfig, initial_cwd string) PromptA
     base_title := pcore.shell_display_name(&cfg.shell_name)
     init_pin := cfg.always_on_top
     init_snap := pcore.sel_i(cfg.window_snap != pcore.SNAP_NONE, cfg.window_snap, -1)
+    init_upd := update_ui_state_new(&cfg)
     t0 := TabWorkspace{title: base_title, custom_title: false, nodes: [n0], root_idx: 0, active_pane_id: 1, zoomed_pane_id: 0}
     << PromptApp{
         cfg: cfg,
@@ -158,6 +160,7 @@ pub fn app_new(w int, h int, cfg pcore.PromptConfig, initial_cwd string) PromptA
         pending_snap_mode: init_snap,
         prefs_ui: prefs_widget_host_empty(),
         snap_ui: snap_widget_host_empty(),
+        upd: init_upd,
         palette_open: false,
         palette_query: "",
         palette_sel: 0,
@@ -409,6 +412,7 @@ pub fn (a $&PromptApp) tick() bool {
     }
     if a.prefs_open && prefs_widget_tick(a) { dirty = true }
     if a.snap_menu_open && snap_widget_tick(a) { dirty = true }
+    if a.poll_update_events() { dirty = true }
     if a.cfg.cursor_blink {
         a.blink_tick += 1
         if a.blink_tick >= 42 {

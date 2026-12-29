@@ -76,6 +76,8 @@ pub struct PromptConfig {
     pub zle_syntax_highlight bool
     pub zle_autosuggest bool
     pub history_limit int
+    pub update_mirror string
+    pub auto_check_updates bool
     pub locale_tag string
     pub locale_explicit bool
     pub custom_bg int
@@ -211,6 +213,8 @@ pub fn config_default() PromptConfig {
         zle_syntax_highlight: true,
         zle_autosuggest: true,
         history_limit: 1000,
+        update_mirror: "",
+        auto_check_updates: false,
         locale_tag: "zh-CN",
         locale_explicit: false,
         custom_bg: -1,
@@ -461,26 +465,26 @@ fn parse_ansi_override_index(key &string) int {
 
 pub fn ui_subcommand_names() []string {
     << [
-        "accent", "ansi", "auto-close", "autosuggest", "bell", "bg", "blink",
+        "accent", "ansi", "auto-check-updates", "auto-close", "autosuggest", "bell", "bg", "blink",
         "bold-bright", "cellwidth", "chrome", "confirm-paste", "copy-select",
         "cursor", "cursor-color", "dim", "equalize", "export", "fg", "font",
         "font-family", "gap", "gutter", "help", "highlight", "history-limit",
         "lineheight", "locale", "magnetic-snap", "opacity", "option-meta", "osc52", "pad",
         "paste-sanitize", "pin", "profile", "readonly", "reset", "save", "scrollback",
         "scrollbar", "selection", "shell", "snap", "statusbar", "tabbar", "theme",
-        "timestamps", "title", "toolbelt", "welcome", "window-size", "xush-prompt"
+        "timestamps", "title", "toolbelt", "update", "update-mirror", "welcome", "window-size", "xush-prompt"
     ]
 }
 
 pub fn is_ui_kv_subcommand(sub &string) bool {
-    << *sub == "accent" || *sub == "auto-close" || *sub == "autosuggest" || *sub == "bell" ||
+    << *sub == "accent" || *sub == "auto-check-updates" || *sub == "auto-close" || *sub == "autosuggest" || *sub == "bell" ||
        *sub == "blink" || *sub == "bold-bright" || *sub == "cellwidth" || *sub == "chrome" ||
        *sub == "confirm-paste" || *sub == "copy-select" || *sub == "dim" || *sub == "font" ||
        *sub == "gap" || *sub == "gutter" || *sub == "highlight" || *sub == "lineheight" ||
        *sub == "locale" || *sub == "opacity" || *sub == "option-meta" || *sub == "osc52" ||
        *sub == "pad" || *sub == "paste-sanitize" || *sub == "readonly" || *sub == "scrollback" ||
        *sub == "scrollbar" || *sub == "shell" || *sub == "statusbar" || *sub == "tabbar" ||
-       *sub == "timestamps" || *sub == "toolbelt" || *sub == "welcome" ||
+       *sub == "timestamps" || *sub == "toolbelt" || *sub == "update-mirror" || *sub == "welcome" ||
        *sub == "history-limit" || *sub == "window-size" ||
        *sub == "magnetic-snap" || *sub == "pin" || *sub == "snap"
 }
@@ -572,7 +576,12 @@ pub fn apply_config_kv(cfg $&PromptConfig, raw_key &string, raw_val &string) boo
     else if key == "zle_syntax_highlight" || key == "highlight" { cfg.zle_syntax_highlight = parse_bool_val(&vlow, cfg.zle_syntax_highlight) }
     else if key == "zle_autosuggest" || key == "autosuggest" { cfg.zle_autosuggest = parse_bool_val(&vlow, cfg.zle_autosuggest) }
     else if key == "history_limit" || key == "history-limit" { cfg.history_limit = clamp_i(parse_int_def(&val, cfg.history_limit), 50, 50000) }
-    else if key == "locale" {
+    else if key == "update_mirror" || key == "update-mirror" {
+        if vlow == "reset" || vlow == "default" || vlow == "none" { cfg.update_mirror = "" }
+        else { cfg.update_mirror = strings.trim_space(&val) }
+    } else if key == "auto_check_updates" || key == "auto-check-updates" {
+        cfg.auto_check_updates = parse_bool_val(&vlow, cfg.auto_check_updates)
+    } else if key == "locale" {
         if val.len > 0 {
             cfg.locale_tag = val
             cfg.locale_explicit = true

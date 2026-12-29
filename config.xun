@@ -52,6 +52,10 @@ zle_autosuggest = true
 history_limit = 1000
 locale = "zh-CN"
 
+# Updates (SHA-256 verified GitHub Releases or custom mirror)
+auto_check_updates = false
+# update_mirror = ""
+
 # Named Profiles (switch via Cmd+, drawer, Cmd+Shift+P palette, or `ui profile <name>`)
 [profile.coding]
 theme = "obsidian-dark"

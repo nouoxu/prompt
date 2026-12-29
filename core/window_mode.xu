@@ -179,6 +179,8 @@ pub fn serialize_config_xun(cfg &PromptConfig) string {
     o = o + "zle_syntax_highlight = " + sel_s(cfg.zle_syntax_highlight, "true", "false") + "\n"
     o = o + "zle_autosuggest = " + sel_s(cfg.zle_autosuggest, "true", "false") + "\n"
     o = o + "history_limit = " + str(cfg.history_limit) + "\n"
+    if cfg.update_mirror.len > 0 { o = o + "update_mirror = \"" + cfg.update_mirror + "\"\n" }
+    o = o + "auto_check_updates = " + sel_s(cfg.auto_check_updates, "true", "false") + "\n"
     o = o + "locale = \"" + cfg.locale_tag + "\"\n"
     if cfg.custom_bg >= 0 { o = o + "custom_bg = \"" + format_hex_rgb(cfg.custom_bg) + "\"\n" }
     if cfg.custom_fg >= 0 { o = o + "custom_fg = \"" + format_hex_rgb(cfg.custom_fg) + "\"\n" }

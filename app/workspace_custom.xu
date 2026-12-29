@@ -109,6 +109,14 @@ pub fn (a $&PromptApp) apply_osc_kv(kv &string) {
         _ := a.export_active_pane_transcript()
         <<
     }
+    if k == "update_check" {
+        a.prefs_open = true
+        a.prefs_tab = 5
+        a.upd.mirror_buf = a.cfg.update_mirror + ""
+        a.upd.has_backup = plat.updater_has_rollback_backup(&"")
+        a.start_update_check(false)
+        <<
+    }
     if k == "toolbelt" {
         a.toolbelt_open = pcore.parse_bool_val(&vlow, !a.toolbelt_open)
         a.needs_full_redraw = true

@@ -172,10 +172,11 @@ jobs:
           "./build/xush${{ matrix.ext }}" -c "status"
           "./build/xush${{ matrix.ext }}" -c "printf 'a\nb\na\n' | grep a | wc -l"
 
-      - name: Run VT500, PTY, xush, ZLE & Workspace regression suites
+      - name: Run VT500, PTY, xush, ZLE, Workspace & Updater regression suites
         run: |
           "$XU" run tests/vt_test.xu
           "$XU" run tests/shell_pty_test.xu
+          "$XU" run tests/updater_test.xu
 
       - name: Stage release package archive
         run: |

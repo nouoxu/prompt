@@ -1,0 +1,393 @@
+@prompt/app
+
+pcore #prompt/core
+pi18n #prompt/i18n
+plat #prompt/platform
+prend #prompt/render
+#strings
+#ui/draw
+#ui/widgets
+
+pub const UPD_UI_IDLE = 0
+pub const UPD_UI_CHECKING = 1
+pub const UPD_UI_UP_TO_DATE = 2
+pub const UPD_UI_AVAILABLE = 3
+pub const UPD_UI_INSTALLING = 4
+pub const UPD_UI_INSTALLED = 5
+pub const UPD_UI_ROLLING_BACK = 6
+pub const UPD_UI_ROLLED_BACK = 7
+pub const UPD_UI_ERROR = 8
+
+pub struct UpdateUiState {
+    pub task plat.UpdateTaskHost
+    pub state int
+    pub silent_check bool
+    pub has_info bool
+    pub info plat.UpdateInfo
+    pub result plat.UpdateApplyResult
+    pub status_detail string
+    pub mirror_buf string
+    pub mirror_editing bool
+    pub has_backup bool
+}
+
+pub struct PrefsUpdateHost {
+    pub grp_tab5 int
+    pub lbl_cur_ver int
+    pub bdg_mode int
+    pub bdg_status int
+    pub lbl_status int
+    pub lbl_detail int
+    pub btn_check int
+    pub btn_install int
+    pub btn_rollback int
+    pub inp_mirror int
+    pub btn_mirror_apply int
+    pub sw_auto_check int
+    pub btn_copy_cli int
+}
+
+pub fn update_ui_state_new(cfg &pcore.PromptConfig) UpdateUiState {
+    << UpdateUiState{
+        task: plat.update_task_new(),
+        state: UPD_UI_IDLE,
+        silent_check: false,
+        has_info: false,
+        info: plat.empty_update_info(),
+        result: plat.empty_update_apply_result(),
+        status_detail: "",
+        mirror_buf: cfg.update_mirror + "",
+        mirror_editing: false,
+        has_backup: plat.updater_has_rollback_backup(&"")
+    }
+}
+
+pub fn prefs_update_host_empty() PrefsUpdateHost {
+    << PrefsUpdateHost{
+        grp_tab5: 0,
+        lbl_cur_ver: 0,
+        bdg_mode: 0,
+        bdg_status: 0,
+        lbl_status: 0,
+        lbl_detail: 0,
+        btn_check: 0,
+        btn_install: 0,
+        btn_rollback: 0,
+        inp_mirror: 0,
+        btn_mirror_apply: 0,
+        sw_auto_check: 0,
+        btn_copy_cli: 0
+    }
+}
+
+pub fn (a $&PromptApp) start_update_check(silent bool) {
+    if plat.platform_is_xuos() {
+        a.upd.state = UPD_UI_ERROR
+        a.upd.status_detail = pi18n.tr(a.locale, "upd_xuos_note")
+        a.needs_full_redraw = true
+        <<
+    }
+    if a.upd.task.busy { << }
+    mirror := a.cfg.update_mirror + ""
+    if plat.update_task_start_check($&a.upd.task, &mirror, false) {
+        a.upd.state = UPD_UI_CHECKING
+        a.upd.silent_check = silent
+        a.upd.status_detail = ""
+        a.needs_full_redraw = true
+    }
+}
+
+pub fn (a $&PromptApp) start_update_install(force bool) {
+    if plat.platform_is_xuos() {
+        a.upd.state = UPD_UI_ERROR
+        a.upd.status_detail = pi18n.tr(a.locale, "upd_xuos_note")
+        a.needs_full_redraw = true
+        <<
+    }
+    if a.upd.task.busy { << }
+    mirror := a.cfg.update_mirror + ""
+    if plat.update_task_start_apply($&a.upd.task, &mirror, force, false) {
+        a.upd.state = UPD_UI_INSTALLING
+        a.upd.silent_check = false
+        a.upd.status_detail = ""
+        a.needs_full_redraw = true
+    }
+}
+
+pub fn (a $&PromptApp) start_update_rollback() {
+    if plat.platform_is_xuos() {
+        a.upd.state = UPD_UI_ERROR
+        a.upd.status_detail = pi18n.tr(a.locale, "upd_xuos_note")
+        a.needs_full_redraw = true
+        <<
+    }
+    if a.upd.task.busy { << }
+    if plat.update_task_start_rollback($&a.upd.task) {
+        a.upd.state = UPD_UI_ROLLING_BACK
+        a.upd.silent_check = false
+        a.upd.status_detail = ""
+        a.needs_full_redraw = true
+    }
+}
+
+pub fn (a $&PromptApp) apply_update_mirror_input() {
+    trimmed := strings.trim_space(&a.upd.mirror_buf)
+    if trimmed.len == 0 {
+        a.cfg.update_mirror = ""
+        a.upd.mirror_buf = ""
+        a.upd.mirror_editing = false
+        a.mark_config_changed()
+        a.show_toast(pi18n.tr(a.locale, "tab_updates"), "github:" + plat.GITHUB_REPO)
+        <<
+    }
+    $err := ""
+    if !plat.updater_validate_url(&trimmed, false, $&err) {
+        a.show_toast(pi18n.tr(a.locale, "upd_failed"), err)
+        <<
+    }
+    a.cfg.update_mirror = trimmed + ""
+    a.upd.mirror_buf = trimmed + ""
+    a.upd.mirror_editing = false
+    a.mark_config_changed()
+    a.show_toast(pi18n.tr(a.locale, "tab_updates"), trimmed)
+}
+
+pub fn (a $&PromptApp) poll_update_events() bool {
+    if !a.upd.task.busy { << false }
+    ev := plat.update_task_poll($&a.upd.task)
+    if ev.kind == plat.UPD_EV_NONE { << false }
+    loc := a.locale
+    if ev.kind == plat.UPD_EV_CHECK_OK {
+        a.upd.info = plat.clone_update_info(&ev.info)
+        a.upd.has_info = true
+        a.upd.has_backup = plat.updater_has_rollback_backup(&"")
+        if ev.info.update_available {
+            a.upd.state = UPD_UI_AVAILABLE
+            a.upd.status_detail = "v" + ev.info.latest_version + " · " + ev.info.archive_name
+            a.show_toast(pi18n.tr(loc, "upd_available"), "v" + ev.info.latest_version + " (" + ev.info.target + ")")
+        } else {
+            a.upd.state = UPD_UI_UP_TO_DATE
+            a.upd.status_detail = "v" + ev.info.latest_version + " · " + ev.info.source
+            if !a.upd.silent_check {
+                a.show_toast(pi18n.tr(loc, "upd_up_to_date"), "Prompt v" + ev.info.latest_version)
+            }
+        }
+    } else if ev.kind == plat.UPD_EV_CHECK_ERR {
+        a.upd.state = UPD_UI_ERROR
+        a.upd.status_detail = ev.error_msg + ""
+        if !a.upd.silent_check {
+            a.show_toast(pi18n.tr(loc, "upd_failed"), ev.error_msg)
+        }
+    } else if ev.kind == plat.UPD_EV_APPLY_OK {
+        a.upd.result = plat.clone_update_apply_result(&ev.result)
+        a.upd.state = UPD_UI_INSTALLED
+        a.upd.has_backup = plat.updater_has_rollback_backup(&"")
+        a.upd.status_detail = "v" + ev.result.from_version + " -> v" + ev.result.to_version + " · " + ev.result.install_path
+        a.show_toast(pi18n.tr(loc, "upd_installed"), "v" + ev.result.to_version)
+    } else if ev.kind == plat.UPD_EV_APPLY_ERR {
+        a.upd.state = UPD_UI_ERROR
+        a.upd.status_detail = ev.error_msg + ""
+        a.show_toast(pi18n.tr(loc, "upd_failed"), ev.error_msg)
+    } else if ev.kind == plat.UPD_EV_ROLLBACK_OK {
+        a.upd.state = UPD_UI_ROLLED_BACK
+        a.upd.status_detail = ev.restored_path + ""
+        a.upd.has_backup = plat.updater_has_rollback_backup(&"")
+        a.show_toast(pi18n.tr(loc, "upd_rolled_back"), ev.restored_path)
+    } else if ev.kind == plat.UPD_EV_ROLLBACK_ERR {
+        a.upd.state = UPD_UI_ERROR
+        a.upd.status_detail = ev.error_msg + ""
+        a.show_toast(pi18n.tr(loc, "upd_failed"), ev.error_msg)
+    }
+    a.upd.silent_check = false
+    a.needs_full_redraw = true
+    << true
+}
+
+fn upd_status_label(loc int, st int) string {
+    if st == UPD_UI_CHECKING { << pi18n.tr(loc, "upd_checking") }
+    if st == UPD_UI_UP_TO_DATE { << pi18n.tr(loc, "upd_up_to_date") }
+    if st == UPD_UI_AVAILABLE { << pi18n.tr(loc, "upd_available") }
+    if st == UPD_UI_INSTALLING { << pi18n.tr(loc, "upd_installing") }
+    if st == UPD_UI_INSTALLED { << pi18n.tr(loc, "upd_installed") }
+    if st == UPD_UI_ROLLING_BACK { << pi18n.tr(loc, "upd_rolling_back") }
+    if st == UPD_UI_ROLLED_BACK { << pi18n.tr(loc, "upd_rolled_back") }
+    if st == UPD_UI_ERROR { << pi18n.tr(loc, "upd_failed") }
+    << pi18n.tr(loc, "upd_idle")
+}
+
+fn upd_badge_label(loc int, st int) string {
+    if st == UPD_UI_AVAILABLE { << pi18n.tr3(loc, "有新版本", "更新あり", "Update") }
+    if st == UPD_UI_UP_TO_DATE { << pi18n.tr3(loc, "已最新", "最新", "Current") }
+    if st == UPD_UI_CHECKING || st == UPD_UI_INSTALLING || st == UPD_UI_ROLLING_BACK {
+        << pi18n.tr3(loc, "处理中", "処理中", "Working")
+    }
+    if st == UPD_UI_INSTALLED || st == UPD_UI_ROLLED_BACK { << pi18n.tr3(loc, "需重启", "再起動", "Restart") }
+    if st == UPD_UI_ERROR { << pi18n.tr3(loc, "异常", "エラー", "Error") }
+    << pi18n.tr3(loc, "就绪", "待機中", "Ready")
+}
+
+pub fn prefs_build_tab5(s $&widgets.Screen, h $&PrefsWidgetHost, app &PromptApp, pw int) {
+    th := &app.theme
+    loc := app.locale
+    g := h.grp_tab0
+    _ := g
+    fw := f64(pw)
+    iw := fw - 40.0
+    ug := w_group(s)
+    w_place(s, ug, 0, 0.0, 0.0, fw, f64(PREF_H))
+
+    $u := prefs_update_host_empty()
+    u.grp_tab5 = ug
+
+    // Card 1: Current version, status, actions
+    c1 := w_card(s)
+    prend.patch_group_card(s, c1, th)
+    w_place(s, c1, ug, 20.0, 92.0, iw, 184.0)
+
+    _ := w_label(s, ug, pi18n.tr(loc, "upd_title"), 11.5, true, 600, th.muted_rgb, 0.0, 36.0, 102.0, iw - 230.0, 20.0)
+    u.bdg_mode = w_badge(s, plat.updater_current_target_triple())
+    prend.patch_badge_accent(s, u.bdg_mode, th, false)
+    w_place(s, u.bdg_mode, ug, fw - 178.0, 100.0, 142.0, 24.0)
+
+    u.lbl_cur_ver = w_label(s, ug, "Prompt v" + pcore.PROMPT_VERSION, 18.0, false, 700, th.fg_rgb, 0.0, 36.0, 130.0, 320.0, 30.0)
+    u.bdg_status = w_badge(s, upd_badge_label(loc, app.upd.state))
+    prend.patch_badge_accent(s, u.bdg_status, th, app.upd.state == UPD_UI_AVAILABLE)
+    w_place(s, u.bdg_status, ug, fw - 148.0, 133.0, 112.0, 24.0)
+
+    u.lbl_status = w_label(s, ug, upd_status_label(loc, app.upd.state), 12.5, false, 500, th.fg_rgb, 0.0, 36.0, 168.0, iw - 32.0, 24.0)
+    u.lbl_detail = w_label(s, ug, "", 11.0, true, 400, th.muted_rgb, 0.0, 36.0, 194.0, iw - 32.0, 20.0)
+
+    bw := (iw - 52.0) / 3.0
+    u.btn_check = w_vbtn(s, draw.ICON_REFRESH, pi18n.tr(loc, "upd_check"))
+    s.set_button_variant(u.btn_check, widgets.BUTTON_SECONDARY) >>> (e) {
+        _ := e.msg()
+        <<
+    }
+    w_place(s, u.btn_check, ug, 36.0, 228.0, bw, 32.0)
+
+    u.btn_install = w_vbtn(s, draw.ICON_DOWNLOAD, pi18n.tr(loc, "upd_install"))
+    s.set_button_variant(u.btn_install, widgets.BUTTON_PRIMARY) >>> (e) {
+        _ := e.msg()
+        <<
+    }
+    w_place(s, u.btn_install, ug, 36.0 + bw + 10.0, 228.0, bw, 32.0)
+
+    u.btn_rollback = w_vbtn(s, draw.ICON_REFRESH, pi18n.tr(loc, "upd_rollback"))
+    s.set_button_variant(u.btn_rollback, widgets.BUTTON_OUTLINE) >>> (e) {
+        _ := e.msg()
+        <<
+    }
+    w_place(s, u.btn_rollback, ug, 36.0 + (bw + 10.0) * 2.0, 228.0, bw, 32.0)
+
+    // Card 2: Mirror & auto-check
+    c2 := w_card(s)
+    prend.patch_group_card(s, c2, th)
+    w_place(s, c2, ug, 20.0, 288.0, iw, 114.0)
+
+    _ := w_label(s, ug, pi18n.tr(loc, "upd_mirror_lbl"), 11.5, true, 600, th.muted_rgb, 0.0, 36.0, 298.0, iw - 32.0, 20.0)
+    u.inp_mirror = w_input(s, app.upd.mirror_buf + "")
+    w_place(s, u.inp_mirror, ug, 36.0, 324.0, iw - 186.0, 30.0)
+
+    u.btn_mirror_apply = w_vbtn(s, draw.ICON_CHECK, pi18n.tr(loc, "upd_mirror_apply"))
+    s.set_button_variant(u.btn_mirror_apply, widgets.BUTTON_SECONDARY) >>> (e) {
+        _ := e.msg()
+        <<
+    }
+    w_place(s, u.btn_mirror_apply, ug, fw - 170.0, 324.0, 134.0, 30.0)
+
+    u.sw_auto_check = w_switch(s, pi18n.tr(loc, "upd_auto_check"), app.cfg.auto_check_updates)
+    w_place(s, u.sw_auto_check, ug, 36.0, 364.0, 360.0, 28.0)
+
+    // Card 3: CLI helper
+    c3 := w_card(s)
+    prend.patch_group_card(s, c3, th)
+    w_place(s, c3, ug, 20.0, 414.0, iw, 74.0)
+
+    _ := w_label(s, ug, pi18n.tr(loc, "upd_cli_hdr"), 11.5, true, 600, th.muted_rgb, 0.0, 36.0, 424.0, iw - 180.0, 18.0)
+    _ := w_label(s, ug, "prompt self-update --check   |   prompt self-update", 12.0, false, 500, th.fg_rgb, 0.0, 36.0, 448.0, iw - 190.0, 26.0)
+    u.btn_copy_cli = w_vbtn(s, draw.ICON_COPY, pi18n.tr(loc, "upd_copy_cli"))
+    s.set_button_variant(u.btn_copy_cli, widgets.BUTTON_SECONDARY) >>> (e) {
+        _ := e.msg()
+        <<
+    }
+    w_place(s, u.btn_copy_cli, ug, fw - 170.0, 442.0, 134.0, 30.0)
+
+    h.upd = u
+}
+
+pub fn prefs_sync_tab5(app $&PromptApp, th &pcore.TermTheme) {
+    s := $&app.prefs_ui.screen
+    u := &app.prefs_ui.upd
+    loc := app.locale
+    is_xuos := plat.platform_is_xuos()
+    busy := app.upd.task.busy
+    can_install := !is_xuos && !busy && app.upd.has_info && app.upd.info.update_available
+    can_rollback := !is_xuos && !busy && app.upd.has_backup
+
+    $mode_s := plat.updater_current_target_triple()
+    if plat.updater_is_macos_app_bundle() { mode_s = mode_s + " · .app" }
+    w_set_text(s, u.bdg_mode, mode_s)
+    w_set_text(s, u.bdg_status, upd_badge_label(loc, app.upd.state))
+    prend.patch_badge_accent(s, u.bdg_status, th, app.upd.state == UPD_UI_AVAILABLE || app.upd.state == UPD_UI_INSTALLED)
+    w_set_text(s, u.lbl_status, upd_status_label(loc, app.upd.state))
+
+    $det := app.upd.status_detail + ""
+    if is_xuos {
+        det = pi18n.tr(loc, "upd_xuos_note")
+    } else if det.len == 0 {
+        $src := "github:" + plat.GITHUB_REPO
+        if app.cfg.update_mirror.len > 0 { src = app.cfg.update_mirror + "" }
+        det = src + "  ·  SHA-256 verified"
+    }
+    w_set_text(s, u.lbl_detail, shorten_display_tail(&det, 78))
+    w_set_enabled(s, u.btn_check, !is_xuos && !busy)
+    w_set_enabled(s, u.btn_install, can_install)
+    w_set_enabled(s, u.btn_rollback, can_rollback)
+    w_set_enabled(s, u.btn_mirror_apply, !is_xuos)
+    w_set_enabled(s, u.sw_auto_check, !is_xuos)
+    w_set_toggle(s, u.sw_auto_check, app.cfg.auto_check_updates)
+    if !app.upd.mirror_editing {
+        w_set_val(s, u.inp_mirror, app.upd.mirror_buf + "")
+    }
+}
+
+pub fn prefs_handle_action_tab5(app $&PromptApp, act &widgets.Action) bool {
+    id := act.id
+    kind := act.kind
+    u := &app.prefs_ui.upd
+    if id == u.btn_check && kind == widgets.ACTION_ACTIVATE {
+        app.start_update_check(false)
+        << true
+    }
+    if id == u.btn_install && kind == widgets.ACTION_ACTIVATE {
+        app.start_update_install(false)
+        << true
+    }
+    if id == u.btn_rollback && kind == widgets.ACTION_ACTIVATE {
+        app.start_update_rollback()
+        << true
+    }
+    if id == u.inp_mirror && (kind == widgets.ACTION_SUBMIT || kind == widgets.ACTION_CHANGE) {
+        app.upd.mirror_editing = true
+        if kind == widgets.ACTION_SUBMIT {
+            app.apply_update_mirror_input()
+        }
+        << true
+    }
+    if id == u.btn_mirror_apply && kind == widgets.ACTION_ACTIVATE {
+        app.apply_update_mirror_input()
+        << true
+    }
+    if id == u.sw_auto_check && kind == widgets.ACTION_CHANGE {
+        app.cfg.auto_check_updates = act.value > 0.5
+        app.mark_config_changed()
+        << true
+    }
+    if id == u.btn_copy_cli && kind == widgets.ACTION_ACTIVATE {
+        cmd := "prompt self-update"
+        _ := plat.host_clipboard_set(&cmd)
+        app.show_toast(pi18n.tr(app.locale, "upd_cli_hdr"), cmd)
+        << true
+    }
+    << false
+}

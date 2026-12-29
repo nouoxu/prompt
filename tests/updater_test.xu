@@ -1,0 +1,436 @@
+@main
+
+pcore #prompt/core
+plat #prompt/platform
+prend #prompt/render
+papp #prompt/app
+#archive/tar
+#archive/zip
+#compress/gzip
+#crypto/ed25519
+#crypto/sha256
+#encoding/base64
+#net
+#net/http
+#os
+#strconv
+#strings
+
+struct TestSuite {
+    passed int
+    failed int
+}
+
+fn (s $&TestSuite) check(cond bool, msg string) {
+    if cond {
+        s.passed += 1
+    } else {
+        s.failed += 1
+        println("  [FAIL] " + msg)
+    }
+}
+
+fn push_u16_le(dst $&string, v int) {
+    dst.push_byte(v & 255)
+    dst.push_byte((v >> 8) & 255)
+}
+
+fn push_u32_le(dst $&string, v int) {
+    dst.push_byte(v & 255)
+    dst.push_byte((v >> 8) & 255)
+    dst.push_byte((v >> 16) & 255)
+    dst.push_byte((v >> 24) & 255)
+}
+
+fn make_fake_binary(target &string, fill int) string {
+    $b := ""
+    if pcore.starts_with(target, "macos-") {
+        push_u32_le($&b, 0xfeedfacf)
+        if *target == "macos-x64" { push_u32_le($&b, 0x01000007) }
+        else { push_u32_le($&b, 0x0100000c) }
+    } else if pcore.starts_with(target, "linux-") {
+        b.push_byte(0x7f)
+        b.push_byte(69)
+        b.push_byte(76)
+        b.push_byte(70)
+        for _ in 4:18 { b.push_byte(0) }
+        if *target == "linux-arm64" { push_u16_le($&b, 183) }
+        else if *target == "linux-riscv64" { push_u16_le($&b, 243) }
+        else if *target == "linux-loongarch64" { push_u16_le($&b, 258) }
+        else { push_u16_le($&b, 62) }
+    } else if pcore.starts_with(target, "windows-") {
+        b.push_byte(77)
+        b.push_byte(90)
+        for _ in 2:0x3c { b.push_byte(0) }
+        push_u32_le($&b, 0x40)
+        b.push_byte(80)
+        b.push_byte(69)
+        b.push_byte(0)
+        b.push_byte(0)
+        if *target == "windows-arm64" { push_u16_le($&b, 0xaa64) }
+        else { push_u16_le($&b, 0x8664) }
+    }
+    while b.len < 128 { b.push_byte(fill & 255) }
+    << b
+}
+
+fn build_zip_bytes(names &[]string, bodies &[]string) string {
+    $zw := zip.new_writer()
+    for i in 0:names.len {
+        _ := zw.write_file(&names[i], &bodies[i]) >>> (e) {
+            _ := e.msg()
+            << ""
+        }
+    }
+    _ := zw.close() >>> (e) {
+        _ := e.msg()
+        << ""
+    }
+    << zw.bytes()
+}
+
+fn build_targz_bytes(names &[]string, bodies &[]string) string {
+    $tw := tar.new_writer()
+    for i in 0:names.len {
+        _ := tw.write_file(&names[i], &bodies[i], 493) >>> (e) {
+            _ := e.msg()
+            << ""
+        }
+    }
+    _ := tw.close() >>> (e) {
+        _ := e.msg()
+        << ""
+    }
+    tb := tw.bytes()
+    << gzip.compress(&tb) >>> (e) {
+        _ := e.msg()
+        << ""
+    }
+}
+
+fn try_net_close(fd int) {
+    _ := net.conn_close(fd) >>> (e) {
+        _ := e.msg()
+        <<
+    }
+}
+
+fn try_http_write(fd int, code int, ctype string, body &string) {
+    _ := http.write(fd, code, ctype, body) >>> (e) {
+        _ := e.msg()
+        <<
+    }
+}
+
+fn try_conn_read(fd int) string {
+    << net.conn_read(fd, 8192) >>> (e) {
+        _ := e.msg()
+        << ""
+    }
+}
+
+fn try_net_accept(lfd int) int {
+    << net.accept(lfd) >>> (e) {
+        _ := e.msg()
+        << -1
+    }
+}
+
+fn mock_server_worker(
+    lfd int,
+    ver string,
+    arch_name string,
+    good_arch string,
+    bad_arch string,
+    app_arch_name string,
+    good_app_arch string,
+    sums_txt string,
+    json_body string,
+    done_ch chan int
+) {
+    for _ in 0:40 {
+        fd := try_net_accept(lfd)
+        if fd < 0 { <- }
+        req := try_conn_read(fd)
+        lines := strings.split(&req, "\r\n")
+        $path := "/"
+        if lines.len > 0 {
+            parts := strings.split(&lines[0], " ")
+            if parts.len >= 2 { path = parts[1] + "" }
+        }
+        if path == "/__stop" {
+            ok_s := "bye"
+            try_http_write(fd, 200, "text/plain", &ok_s)
+            try_net_close(fd)
+            <-
+        } else if path == "/latest" || path == "/bad/latest" {
+            try_http_write(fd, 200, "application/json", &json_body)
+        } else if path == "/download/v" + ver + "/SHA256SUMS.txt" || path == "/latest/download/SHA256SUMS.txt" || path == "/SHA256SUMS.txt" {
+            try_http_write(fd, 200, "text/plain", &sums_txt)
+        } else if path == "/download/v" + ver + "/" + arch_name {
+            try_http_write(fd, 200, "application/octet-stream", &good_arch)
+        } else if app_arch_name.len > 0 && path == "/download/v" + ver + "/" + app_arch_name {
+            try_http_write(fd, 200, "application/octet-stream", &good_app_arch)
+        } else if path == "/bad/download/v" + ver + "/SHA256SUMS.txt" || path == "/bad/latest/download/SHA256SUMS.txt" || path == "/bad/SHA256SUMS.txt" {
+            try_http_write(fd, 200, "text/plain", &sums_txt)
+        } else if path == "/bad/download/v" + ver + "/" + arch_name {
+            try_http_write(fd, 200, "application/octet-stream", &bad_arch)
+        } else {
+            nf := "not found: " + path
+            try_http_write(fd, 404, "text/plain", &nf)
+        }
+        try_net_close(fd)
+    }
+    try_net_close(lfd)
+    done_ch <- 1
+}
+
+fn try_http_stop(url_s string) {
+    $hc := http.new_client()
+    hc.set_timeout(2 * 1000000000)
+    _ := hc.get(url_s) >>> (e) {
+        _ := e.msg()
+        <<
+    }
+}
+
+fn read_file_or_empty(p &string) string {
+    << os.read(*p + "") >>> (e) {
+        _ := e.msg()
+        << ""
+    }
+}
+
+fn try_remove_all(p string) {
+    _ := os.remove_all(p) >>> (e) {
+        _ := e.msg()
+        <<
+    }
+}
+
+fn try_mkdir_all(p string) {
+    _ := os.mkdir_all(p) >>> (e) {
+        _ := e.msg()
+        <<
+    }
+}
+
+fn try_write_file(p string, data string) bool {
+    p_copy := p + ""
+    _ := os.write(p, data) >>> (e) {
+        println("  [FAIL] write " + p_copy + ": " + e.msg())
+        << false
+    }
+    << true
+}
+
+fn main() {
+    $s := TestSuite{passed: 0, failed: 0}
+
+    // 1. Semver comparison, target triple, archive names
+    s.check(plat.updater_compare_semver(&"0.1.2", &"0.2.0") < 0, "semver 0.1.2 < 0.2.0")
+    s.check(plat.updater_compare_semver(&"0.2.0", &"v0.2.0") == 0, "semver strips v prefix")
+    s.check(plat.updater_compare_semver(&"0.2.0-rc.1", &"0.2.0") < 0, "semver prerelease < release")
+    s.check(plat.updater_compare_semver(&"0.10.0", &"0.9.9") > 0, "semver 0.10.0 > 0.9.9")
+    tgt := plat.updater_current_target_triple()
+    s.check(tgt.len > 0, "current target triple non-empty")
+    s.check(plat.updater_portable_archive_for(&"0.2.0", &"macos-arm64") == "prompt-0.2.0-macos-arm64.tar.gz", "prompt macOS portable archive naming")
+    s.check(plat.updater_portable_archive_for(&"0.2.0", &"windows-x64") == "prompt-0.2.0-windows-x64.zip", "prompt Windows portable archive naming")
+    s.check(plat.updater_macos_app_archive_for(&"0.2.0", &"macos-arm64") == "prompt-0.2.0-macos-arm64-app.tar.gz", "prompt macOS app bundle archive naming")
+    s.check(plat.updater_macos_app_archive_for(&"0.2.0", &"linux-x64") == "", "non-macOS has empty app bundle archive")
+
+    // 2. URL validation & path traversal sanitization
+    $uerr := ""
+    s.check(!plat.updater_validate_url(&"http://evil.example.com/releases", false, $&uerr), "refuses remote insecure HTTP")
+    s.check(plat.updater_validate_url(&"http://evil.example.com/releases", true, $&uerr), "allows HTTP when explicitly opted in")
+    s.check(plat.updater_validate_url(&"https://github.com/xu-language/prompt/releases", false, $&uerr), "allows HTTPS")
+    s.check(plat.updater_validate_url(&"http://127.0.0.1:18080/releases", false, $&uerr), "allows loopback HTTP")
+    s.check(!plat.updater_validate_url(&"ftp://example.com/x", false, $&uerr), "rejects non-HTTP scheme")
+
+    $perr := ""
+    _ := plat.updater_sanitize_archive_rel_path(&"../escape", true, $&perr)
+    s.check(perr.len > 0, "rejects .. path traversal")
+    _ := plat.updater_sanitize_archive_rel_path(&"C:\\Windows\\cmd.exe", true, $&perr)
+    s.check(perr.len > 0, "rejects drive/colon path")
+    clean_p := plat.updater_sanitize_archive_rel_path(&"./prompt-0.2.0/prompt", true, $&perr)
+    s.check(perr.len == 0 && clean_p == "prompt-0.2.0/prompt", "normalizes safe archive relative path")
+
+    // 3. Binary magic verification across platforms
+    $merr := ""
+    m_mac := make_fake_binary(&"macos-arm64", 0x11)
+    m_lx := make_fake_binary(&"linux-x64", 0x22)
+    m_win := make_fake_binary(&"windows-x64", 0x33)
+    s.check(plat.updater_verify_binary_magic(&m_mac, &"macos-arm64", $&merr), "accepts Mach-O arm64 magic")
+    s.check(!plat.updater_verify_binary_magic(&m_mac, &"linux-x64", $&merr), "rejects Mach-O for linux-x64")
+    s.check(plat.updater_verify_binary_magic(&m_lx, &"linux-x64", $&merr), "accepts ELF x64 magic")
+    s.check(plat.updater_verify_binary_magic(&m_win, &"windows-x64", $&merr), "accepts PE x64 magic")
+
+    // 4. Version discovery from SHA256SUMS.txt ignores standalone binary names
+    ch_a := "a"
+    ch_b := "b"
+    ch_c := "c"
+    fake_sums := strings.repeat(&ch_a, 64) + "  prompt-macos-arm64\n" +
+                 strings.repeat(&ch_b, 64) + "  prompt-9.8.7-macos-arm64-app.tar.gz\n" +
+                 strings.repeat(&ch_c, 64) + "  prompt-9.8.7-macos-arm64.tar.gz\n"
+    s.check(plat.updater_discover_version_from_sums(&fake_sums, &"macos-arm64") == "9.8.7", "discovers semver from portable archive line")
+
+    // 5. Config round-trip for update_mirror & auto_check_updates
+    $cfg := pcore.config_default()
+    cfg.update_mirror = "https://mirror.example.com/prompt"
+    cfg.auto_check_updates = true
+    ser := pcore.serialize_config_xun(&cfg)
+    reloaded := pcore.parse_config_xun(&ser)
+    s.check(reloaded.update_mirror == "https://mirror.example.com/prompt" && reloaded.auto_check_updates, "config.xun round-trips update_mirror and auto_check_updates")
+
+    // 6. Loopback mock release HTTP server: check, tamper reject, atomic apply (+ xush), rollback
+    ver := "9.9.9"
+    arch_name := plat.updater_portable_archive_for(&ver, &tgt)
+    $bin_name := "prompt"
+    $xush_name := "xush"
+    if pcore.starts_with(&tgt, "windows-") {
+        bin_name = "prompt.exe"
+        xush_name = "xush.exe"
+    }
+    old_p := make_fake_binary(&tgt, 0x41)
+    new_p := make_fake_binary(&tgt, 0x5A)
+    old_x := make_fake_binary(&tgt, 0x42)
+    new_x := make_fake_binary(&tgt, 0x5B)
+    en_names := ["prompt-" + ver + "-" + tgt + "/" + bin_name, "prompt-" + ver + "-" + tgt + "/" + xush_name]
+    en_bodies := [new_p + "", new_x + ""]
+    $good_arch := ""
+    if pcore.ends_with(&arch_name, ".zip") {
+        good_arch = build_zip_bytes(&en_names, &en_bodies)
+    } else {
+        good_arch = build_targz_bytes(&en_names, &en_bodies)
+    }
+    bad_arch := good_arch + "CORRUPT"
+    good_sha_raw := sha256.sum256(good_arch + "")
+    good_sha := pcore.to_lower_ascii(&good_sha_raw)
+
+    $app_arch_name := plat.updater_macos_app_archive_for(&ver, &tgt)
+    $good_app_arch := ""
+    $sums_txt := good_sha + "  " + arch_name + "\n"
+    if app_arch_name.len > 0 {
+        app_names := ["Prompt.app/Contents/MacOS/prompt", "Prompt.app/Contents/MacOS/xush", "Prompt.app/Contents/Info.plist"]
+        app_bodies := [new_p + "", new_x + "", "<plist/>"]
+        good_app_arch = build_targz_bytes(&app_names, &app_bodies)
+        app_sha_raw := sha256.sum256(good_app_arch + "")
+        app_sha := pcore.to_lower_ascii(&app_sha_raw)
+        sums_txt = sums_txt + app_sha + "  " + app_arch_name + "\n"
+    }
+    json_body := "{\"tag_name\":\"v" + ver + "\",\"assets\":[]}"
+
+    $ln := net.listen_on("tcp", "127.0.0.1:0") >>> (e) {
+        println("  [FAIL] listen_on loopback failed: " + e.msg())
+        <<< 1
+    }
+    srv_addr := ln.addr()
+    lfd := ln.detach_fd()
+    done_ch := chan int{cap: 1}
+    xu mock_server_worker(lfd, ver + "", arch_name + "", good_arch + "", bad_arch + "", app_arch_name + "", good_app_arch + "", sums_txt + "", json_body + "", done_ch)
+
+    base_url := "http://" + srv_addr
+    bad_url := "http://" + srv_addr + "/bad"
+    tmp_dir := plat.platform_temp_dir() + "/prompt_upd_test_" + strconv.itoa(os.getpid())
+    try_remove_all(tmp_dir + "")
+    try_mkdir_all(tmp_dir + "")
+    dst_p := plat.plat_join_path(&tmp_dir, &bin_name)
+    dst_x := plat.plat_join_path(&tmp_dir, &xush_name)
+    s.check(try_write_file(dst_p + "", old_p + ""), "seed fake prompt binary")
+    s.check(try_write_file(dst_x + "", old_x + ""), "seed fake xush binary")
+
+    $chk_err := ""
+    info := plat.updater_check_sync(&"", &base_url, &"", false, false, $&chk_err)
+    s.check(chk_err.len == 0 && info.update_available && info.latest_version == ver && info.expected_sha256 == good_sha, "updater_check_sync discovers v9.9.9 and SHA-256")
+
+    $tamper_err := ""
+    _ := plat.updater_apply_sync(&"", &bad_url, &"", &tmp_dir, false, false, false, $&tamper_err)
+    s.check(strings.contains(&tamper_err, "SHA-256") && read_file_or_empty(&dst_p) == old_p && read_file_or_empty(&dst_x) == old_x, "tampered archive rejected before extraction")
+
+    $upd_err := ""
+    res := plat.updater_apply_sync(&"", &base_url, &"", &tmp_dir, false, false, false, $&upd_err)
+    s.check(upd_err.len == 0 && res.companion_updated && read_file_or_empty(&dst_p) == new_p && read_file_or_empty(&dst_x) == new_x, "atomic apply replaces prompt and sibling xush")
+    prev_p := dst_p + ".prev"
+    prev_x := dst_x + ".prev"
+    s.check(read_file_or_empty(&prev_p) == old_p && read_file_or_empty(&prev_x) == old_x, "creates .prev backups for prompt and xush")
+
+    $rb_err := ""
+    rb_path := plat.updater_rollback_sync(&tmp_dir, $&rb_err)
+    s.check(rb_err.len == 0 && rb_path == dst_p && read_file_or_empty(&dst_p) == old_p && read_file_or_empty(&dst_x) == old_x, "rollback restores prompt and xush bit-for-bit")
+
+    if app_arch_name.len > 0 {
+        app_info_err := ""
+        $aerr := app_info_err
+        ainfo := plat.updater_check_sync(&"", &base_url, &"", true, false, $&aerr)
+        s.check(aerr.len == 0 && ainfo.is_app_bundle && ainfo.archive_name == app_arch_name, "macOS selects -app.tar.gz bundle archive")
+        // Verify swap into temp Prompt.app
+        fake_app := tmp_dir + "/Prompt.app"
+        fake_app_macos := fake_app + "/Contents/MacOS"
+        fake_app_bin := fake_app_macos + "/prompt"
+        try_mkdir_all(fake_app_macos + "")
+        s.check(try_write_file(fake_app_bin + "", old_p + ""), "seed fake Prompt.app binary")
+        $ap_err := ""
+        ares := plat.updater_apply_sync(&"", &base_url, &"", &tmp_dir, true, false, false, $&ap_err)
+        s.check(ap_err.len == 0 && ares.app_bundle_updated && ares.companion_updated && read_file_or_empty(&fake_app_bin) == new_p, "macOS .app bundle swapped atomically")
+    }
+
+    try_http_stop(base_url + "/__stop")
+    _ := <- done_ch
+    try_remove_all(tmp_dir + "")
+
+    // 7. GUI Tab 5 renders distinct frame & Command Palette exposes update actions
+    $fonts := prend.font_context_new(14, false)
+    $app := papp.app_new(1120, 720, pcore.config_default(), plat.platform_temp_dir())
+    $raster := plat.sw_raster_new(1120, 720)
+    app.prefs_open = true
+    app.prefs_tab = 0
+    app.render($&raster, $&fonts)
+    h_tab0 := raster.pixel_sample_hash()
+    app.prefs_tab = 5
+    app.render($&raster, $&fonts)
+    h_tab5 := raster.pixel_sample_hash()
+    s.check(h_tab0 != 0 && h_tab5 != 0 && h_tab0 != h_tab5, "GUI Tab 5 (Updates) renders distinct frame")
+    for ci in 0:app.panes.len { app.panes[ci].close_session() }
+
+    pal := papp.filter_palette_actions(&app.cfg, &"update")
+    $found_chk := false
+    $found_inst := false
+    $found_rb := false
+    for i in 0:pal.len {
+        if pal[i].id == "check_updates" { found_chk = true }
+        if pal[i].id == "install_update" { found_inst = true }
+        if pal[i].id == "rollback_update" { found_rb = true }
+    }
+    s.check(found_chk && found_inst && found_rb, "Command Palette exposes check/install/rollback update actions")
+
+    // 8. Optional Ed25519 verification, Contract v1 JSON keys & executable path resolution
+    seed := ed25519.generate_key() >>> (e) {
+        println("  [FAIL] keygen: " + e.msg())
+        <<< 1
+    }
+    pub_k := ed25519.public(&seed) >>> (e) {
+        println("  [FAIL] pub: " + e.msg())
+        <<< 1
+    }
+    sample_sums := "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad  prompt-0.2.0-macos-arm64.tar.gz\n"
+    msg_ed := plat.UPD_SIG_DOMAIN + "\n" + sample_sums
+    sig_k := ed25519.sign(&seed, &msg_ed) >>> (e) {
+        println("  [FAIL] sign: " + e.msg())
+        <<< 1
+    }
+    pub_b64 := base64.encode_to_string(pub_k + "")
+    sig_b64 := base64.encode_to_string(sig_k + "")
+    bad_sums := sample_sums + "tampered"
+    ed_ok := plat.updater_verify_ed25519(&sample_sums, &sig_b64, &pub_b64) &&
+             !plat.updater_verify_ed25519(&bad_sums, &sig_b64, &pub_b64)
+    s.check(ed_ok, "Ed25519 verifies valid SHA256SUMS.txt.sig and rejects tamper")
+    empty_s := ""
+    s.check(plat.updater_resolve_executable_path(&empty_s).len > 0, "updater_resolve_executable_path non-empty")
+    ij := plat.updater_encode_info_json(&plat.empty_update_info())
+    s.check(strings.contains(&ij, "\"ok\":true") && strings.contains(&ij, "\"download_url\":") && strings.contains(&ij, "\"signature_verified\":false"), "Contract v1 JSON keys in info")
+    aj := plat.updater_encode_apply_json(&plat.empty_update_apply_result())
+    s.check(strings.contains(&aj, "\"ok\":true") && strings.contains(&aj, "\"relaunch_required\":true") && strings.contains(&aj, "\"signature_verified\":false"), "Contract v1 JSON keys in apply")
+
+    println("[PROMPT UPDATER TESTS] passed=" + str(s.passed) + " failed=" + str(s.failed))
+    if s.failed > 0 { <<< 1 }
+}

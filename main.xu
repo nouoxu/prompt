@@ -35,8 +35,11 @@ fn print_help() {
     println("  prompt --visor                        Snap window to top drop-down visor")
     println("  prompt --snap <mode>                  Snap window (top|bottom|left|right|tl|tr|bl|br|center|maximize)")
     println("  prompt --prefs                        Open with Appearance & Behavior settings drawer visible")
+    println("  prompt --updates                      Open directly on the Updates settings tab")
     println("  prompt --palette                      Open with Command Palette (Cmd+Shift+P) visible")
     println("  prompt --toolbelt                     Open with docked Toolbelt sidebar visible")
+    println("  prompt self-update [--check|--rollback|--url <mirror>|--version <vX.Y.Z>|--json]")
+    println("  prompt --check-update | --update | --rollback-update")
     println("  prompt --version                      Print version")
     println("  prompt --caps                         Print platform capability JSON")
     println("  prompt --smoke                        Run headless VT500 + Split-Pane + UI Customization self-test")
@@ -52,6 +55,7 @@ fn run_headless_or_smoke(
     cfg pcore.PromptConfig,
     is_smoke bool,
     open_prefs bool,
+    open_updates bool,
     open_palette bool,
     open_toolbelt bool,
     shot_path &string,
@@ -62,6 +66,7 @@ fn run_headless_or_smoke(
     cwd := pcore.sel_s(cfg.startup_cwd.len > 0, plat.platform_expand_path(&cfg.startup_cwd), plat.platform_initial_cwd())
     $app := papp.app_new(cfg.window_width, cfg.window_height, cfg, cwd)
     app.prefs_open = open_prefs
+    if open_updates { app.prefs_tab = 5 }
     app.palette_open = open_palette
     app.toolbelt_open = open_toolbelt
     $raster := plat.sw_raster_new(app.width, app.height)
@@ -267,10 +272,16 @@ fn main() {
     }
 
     $cfg := plat.platform_load_config_at(cfg_path_arg)
+    if plat.updater_is_cli_invocation(&args) {
+        rc := plat.updater_run_cli(&args, &cfg.update_mirror)
+        if rc != 0 { <<< rc }
+        <<
+    }
     $is_smoke := false
     $is_headless := false
     $shell_explicit := false
     $open_prefs := false
+    $open_updates := false
     $open_palette := false
     $open_toolbelt := false
     $shot_path := ""
@@ -297,6 +308,9 @@ fn main() {
             is_headless = true
         } else if a == "--prefs" {
             open_prefs = true
+        } else if a == "--updates" {
+            open_prefs = true
+            open_updates = true
         } else if a == "--palette" {
             open_palette = true
         } else if a == "--toolbelt" {
@@ -387,7 +401,7 @@ fn main() {
             cfg.shell_name = "xush"
             cfg.shell_args = ""
         }
-        rc := run_headless_or_smoke(cfg, is_smoke, open_prefs, open_palette, open_toolbelt, &shot_path, &diag_path, &init_cmd)
+        rc := run_headless_or_smoke(cfg, is_smoke, open_prefs, open_updates, open_palette, open_toolbelt, &shot_path, &diag_path, &init_cmd)
         if rc != 0 { <<< rc }
         <<
     }
@@ -397,8 +411,12 @@ fn main() {
     $app := papp.app_new(cfg.window_width, cfg.window_height, cfg, init_cwd)
     app.auto_persist = true
     app.prefs_open = open_prefs
+    if open_updates { app.prefs_tab = 5 }
     app.palette_open = open_palette
     app.toolbelt_open = open_toolbelt
+    if app.cfg.auto_check_updates {
+        app.start_update_check(true)
+    }
     $win := plat.host_desktop_window_empty()
     title := "令台 Prompt"
     if !plat.host_desktop_open($&win, &title, app.width, app.height) {

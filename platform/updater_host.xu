@@ -1,0 +1,575 @@
+@prompt/platform
+$hosted !wasi
+
+pcore #prompt/core
+#crypto/ed25519
+#encoding/base64
+#encoding/json
+#net/http
+#os
+#strconv
+#strings
+#time
+
+pub struct UpdateTaskHost {
+    pub busy bool
+    pub op int
+    pub ev_ch chan UpdateAsyncEvent
+}
+
+pub fn updater_verify_ed25519(sums_raw &string, sig_b64 &string, pub_b64 &string) bool {
+    ps := strings.trim_space(pub_b64)
+    ss := strings.trim_space(sig_b64)
+    if ps.len == 0 || ss.len == 0 { << false }
+    pub_raw := base64.decode_string(ps) >>> (e) {
+        _ := e.msg()
+        << false
+    }
+    sig_raw := base64.decode_string(ss) >>> (e) {
+        _ := e.msg()
+        << false
+    }
+    if pub_raw.len != 32 || sig_raw.len != 64 { << false }
+    msg := UPD_SIG_DOMAIN + "\n" + *sums_raw
+    << ed25519.verify(&pub_raw, &msg, &sig_raw)
+}
+
+pub fn update_task_new() UpdateTaskHost {
+    << UpdateTaskHost{
+        busy: false,
+        op: UPD_OP_NONE,
+        ev_ch: chan UpdateAsyncEvent{cap: 1}
+    }
+}
+
+fn upd_json_str(d &json.Doc, n int, key string, def string) string {
+    c := d.get(n, key)
+    if c >= 0 && d.is_string(c) {
+        << d.as_string(c) >>> (e) {
+            _ := e.msg()
+            << def + ""
+        }
+    }
+    << def + ""
+}
+
+fn is_retryable_upd_status(code int) bool {
+    << code == 400 || code == 429 || code == 500 || code == 502 || code == 503 || code == 504
+}
+
+fn upd_env_proxy(raw_url &string) string {
+    low := pcore.to_lower_ascii(raw_url)
+    if updater_is_loopback_http_url(&low) { << "" }
+    if pcore.starts_with(&low, "https://") {
+        p := strings.trim_space(&os.getenv("HTTPS_PROXY"))
+        if p.len > 0 { << p }
+        p2 := strings.trim_space(&os.getenv("https_proxy"))
+        if p2.len > 0 { << p2 }
+    }
+    p3 := strings.trim_space(&os.getenv("HTTP_PROXY"))
+    if p3.len > 0 { << p3 }
+    p4 := strings.trim_space(&os.getenv("http_proxy"))
+    if p4.len > 0 { << p4 }
+    << ""
+}
+
+fn do_upd_http_once(c $&http.Client, raw_url &string, hdrs &string, err_out $&string) http.Response {
+    empty := ""
+    << c.do_extra("GET", raw_url + "", hdrs + "", &empty) >>> (e) {
+        *err_out = e.msg()
+        << http.new_response()
+    }
+}
+
+fn upd_sleep_ms(ms int) {
+    if ms <= 0 { << }
+    time.sleep(ms * 1000000) >>> (e) {
+        _ := e.msg()
+        <<
+    }
+}
+
+fn update_http_get(raw_url &string, allow_insecure_http bool, accept_hdr string, timeout_sec int, out_err $&string) http.Response {
+    if !updater_validate_url(raw_url, allow_insecure_http, out_err) {
+        << http.new_response()
+    }
+    $hdrs := "User-Agent: Prompt/" + pcore.PROMPT_VERSION + "\r\n"
+    if accept_hdr.len > 0 {
+        hdrs = hdrs + "Accept: " + accept_hdr + "\r\n"
+    }
+    proxy := upd_env_proxy(raw_url)
+    $last_err := "unreachable"
+    for attempt in 0:3 {
+        $c := http.new_client()
+        c.set_timeout(timeout_sec * 1000000000)
+        c.set_dial_timeout(12 * 1000000000)
+        c.set_disable_compression(true)
+        if proxy.len > 0 { c.set_proxy(proxy + "") }
+        $err_s := ""
+        r := do_upd_http_once($&c, raw_url, &hdrs, $&err_s)
+        if err_s.len == 0 {
+            code := r.status_code()
+            if !is_retryable_upd_status(code) || attempt == 2 {
+                *out_err = ""
+                << r
+            }
+            last_err = "HTTP " + strconv.itoa(code)
+        } else {
+            last_err = err_s
+            if attempt == 2 {
+                *out_err = last_err
+                << http.new_response()
+            }
+        }
+        if attempt == 0 { upd_sleep_ms(400) }
+        else { upd_sleep_ms(1000) }
+    }
+    *out_err = "HTTP GET failed (" + *raw_url + "): " + last_err
+    << http.new_response()
+}
+
+fn try_upd_get_body(raw_url &string, allow_insecure_http bool, accept_hdr string, timeout_sec int, body_out $&string, err_out $&string) int {
+    r := update_http_get(raw_url, allow_insecure_http, accept_hdr, timeout_sec, err_out)
+    if err_out.len > 0 { << 0 }
+    *body_out = r.body()
+    << r.status_code()
+}
+
+fn parse_tag_from_release_json(raw &string) string {
+    d := json.parse(raw)
+    if !d.ok() || !d.is_dict(d.root()) { << "" }
+    t := upd_json_str(&d, d.root(), "tag_name", "")
+    if t.len > 0 { << strings.trim_space(&t) }
+    << ""
+}
+
+fn parse_asset_url_from_release_json(raw &string, asset_name &string) string {
+    d := json.parse(raw)
+    if !d.ok() || !d.is_dict(d.root()) { << "" }
+    arr := d.get(d.root(), "assets")
+    if arr < 0 || !d.is_list(arr) { << "" }
+    for i in 0:d.count(arr) {
+        it := d.at(arr, i)
+        nm := upd_json_str(&d, it, "name", "")
+        if nm == *asset_name {
+            << upd_json_str(&d, it, "browser_download_url", "")
+        }
+    }
+    << ""
+}
+
+fn populate_info_assets(info $&UpdateInfo, sums_raw &string, dl_base &string, rel_json &string, want_app_bundle bool, out_err $&string) bool {
+    ver := updater_strip_v_prefix(&info.tag)
+    if ver.len == 0 {
+        *out_err = "could not determine release version from " + info.checksums_url
+        << false
+    }
+    info.latest_version = ver + ""
+    info.tag = "v" + ver
+    $aname := updater_portable_archive_for(&ver, &info.target)
+    $use_app := want_app_bundle
+    if use_app {
+        dname := updater_macos_app_archive_for(&ver, &info.target)
+        if dname.len > 0 && updater_find_sha256_entry(sums_raw, &dname).len == 64 {
+            aname = dname
+        } else {
+            use_app = false
+        }
+    }
+    info.is_app_bundle = use_app
+    info.archive_name = aname + ""
+    digest := updater_find_sha256_entry(sums_raw, &aname)
+    if digest.len != 64 {
+        *out_err = "SHA256SUMS.txt missing valid SHA-256 entry for " + aname
+        << false
+    }
+    info.expected_sha256 = digest
+    $aurl := ""
+    if rel_json.len > 0 {
+        aurl = parse_asset_url_from_release_json(rel_json, &aname)
+    }
+    if aurl.len == 0 {
+        aurl = strings.trim_right(dl_base, "/") + "/" + aname
+    }
+    info.archive_url = aurl
+    info.update_available = updater_compare_semver(&info.current_version, &ver) < 0
+    *out_err = ""
+    << true
+}
+
+fn try_fetch_json_release(api_url &string, allow_insecure_http bool, accept_hdr string, tag_out $&string, json_out $&string) bool {
+    $body := ""
+    $err := ""
+    st := try_upd_get_body(api_url, allow_insecure_http, accept_hdr, 20, $&body, $&err)
+    trimmed := strings.trim_space(&body)
+    if st == 200 && pcore.starts_with(&trimmed, "{") {
+        t := parse_tag_from_release_json(&body)
+        if t.len > 0 {
+            *tag_out = t
+            *json_out = body
+            << true
+        }
+    }
+    << false
+}
+
+fn try_fetch_sums(cands &[]string, bases &[]string, allow_insecure_http bool, sums_out $&string, url_out $&string, base_out $&string, err_out $&string) bool {
+    $last_e := "unreachable"
+    for i in 0:cands.len {
+        $sb := ""
+        $se := ""
+        st := try_upd_get_body(&cands[i], allow_insecure_http, "text/plain", 25, $&sb, $&se)
+        if st == 200 && sb.len >= 66 {
+            *sums_out = sb
+            *url_out = cands[i] + ""
+            *base_out = bases[i] + ""
+            << true
+        }
+        last_e = "HTTP " + strconv.itoa(st) + " " + se
+    }
+    *err_out = last_e
+    << false
+}
+
+pub fn updater_check_sync(
+    requested_tag &string,
+    url_override &string,
+    cfg_mirror &string,
+    want_app_bundle bool,
+    allow_insecure_http bool,
+    out_err $&string
+) UpdateInfo {
+    $info := empty_update_info()
+    $req_tag := strings.trim_space(requested_tag)
+    if req_tag.len > 0 && !pcore.starts_with(&req_tag, "v") && !pcore.starts_with(&req_tag, "V") {
+        req_tag = "v" + req_tag
+    }
+    $mirror := strings.trim_right(&strings.trim_space(url_override), "/")
+    if mirror.len == 0 {
+        mirror = strings.trim_right(&strings.trim_space(cfg_mirror), "/")
+    }
+    if mirror.len == 0 {
+        env_m := strings.trim_space(&os.getenv("PROMPT_UPDATE_MIRROR"))
+        mirror = strings.trim_right(&env_m, "/")
+    }
+    $is_custom := mirror.len > 0
+    $api_base := GITHUB_API_BASE
+    $web_base := GITHUB_WEB_BASE
+    $accept := "application/vnd.github+json"
+    if is_custom {
+        if !updater_validate_url(&mirror, allow_insecure_http, out_err) {
+            << info
+        }
+        info.source = mirror + ""
+        api_base = mirror + ""
+        web_base = mirror + ""
+        accept = "application/json"
+    } else {
+        info.source = "github:" + GITHUB_REPO
+    }
+
+    $api_url := api_base + "/latest"
+    if req_tag.len > 0 { api_url = api_base + "/tags/" + req_tag }
+    $rel_tag := ""
+    $rel_json := ""
+    _ := try_fetch_json_release(&api_url, allow_insecure_http, accept, $&rel_tag, $&rel_json)
+    if rel_tag.len > 0 { info.tag = rel_tag + "" }
+
+    $cands := []string{}
+    $bases := []string{}
+    $seen_su := ""
+    if rel_json.len > 0 {
+        su := parse_asset_url_from_release_json(&rel_json, &"SHA256SUMS.txt")
+        if su.len > 0 {
+            seen_su = su + ""
+            cands.push(su)
+            bases.push(web_base + "/download/" + info.tag)
+        }
+    }
+    if info.tag.len > 0 {
+        fb := web_base + "/download/" + info.tag + "/SHA256SUMS.txt"
+        if fb != seen_su {
+            cands.push(fb)
+            bases.push(web_base + "/download/" + info.tag)
+        }
+        if is_custom {
+            cands.push(web_base + "/" + info.tag + "/SHA256SUMS.txt")
+            bases.push(web_base + "/" + info.tag)
+        }
+    } else if req_tag.len > 0 {
+        cands.push(web_base + "/download/" + req_tag + "/SHA256SUMS.txt")
+        bases.push(web_base + "/download/" + req_tag)
+        if is_custom {
+            cands.push(web_base + "/" + req_tag + "/SHA256SUMS.txt")
+            bases.push(web_base + "/" + req_tag)
+        }
+    } else {
+        cands.push(web_base + "/latest/download/SHA256SUMS.txt")
+        bases.push(web_base + "/latest/download")
+    }
+    if is_custom {
+        cands.push(web_base + "/SHA256SUMS.txt")
+        bases.push(web_base + "")
+    }
+
+    $sums_raw := ""
+    $dl_base := ""
+    $fetch_err := ""
+    if !try_fetch_sums(&cands, &bases, allow_insecure_http, $&sums_raw, $&info.checksums_url, $&dl_base, $&fetch_err) {
+        *out_err = "failed downloading SHA256SUMS.txt from " + info.source + ": " + fetch_err
+        << info
+    }
+    ep_raw := os.getenv(ED25519_PUB_ENV)
+    ep := strings.trim_space(&ep_raw)
+    if ep.len > 0 {
+        sig_u := info.checksums_url + ".sig"
+        $sig_b := ""
+        $sig_e := ""
+        if try_upd_get_body(&sig_u, allow_insecure_http, "text/plain", 15, $&sig_b, $&sig_e) == 200 && strings.trim_space(&sig_b).len > 0 {
+            if !updater_verify_ed25519(&sums_raw, &sig_b, &ep) {
+                *out_err = "Ed25519 signature verification FAILED for " + info.checksums_url
+                << info
+            }
+            info.signature_verified = true
+        }
+    }
+    if info.tag.len == 0 {
+        if req_tag.len > 0 {
+            info.tag = req_tag + ""
+        } else {
+            dv := updater_discover_version_from_sums(&sums_raw, &info.target)
+            if dv.len == 0 {
+                *out_err = "unable to determine latest Prompt version from " + info.checksums_url
+                << info
+            }
+            info.tag = "v" + dv
+        }
+    }
+    if pcore.ends_with(&dl_base, "/latest/download") {
+        dl_base = web_base + "/download/" + info.tag
+    }
+    info.release_url = web_base + "/tag/" + info.tag
+    _ := populate_info_assets($&info, &sums_raw, &dl_base, &rel_json, want_app_bundle, out_err)
+    << info
+}
+
+fn upd_worker_check(mirror string, want_app bool, allow_insecure bool, ch chan UpdateAsyncEvent) {
+    empty := ""
+    $err := ""
+    info := updater_check_sync(&empty, &empty, &mirror, want_app, allow_insecure, $&err)
+    $ev := empty_update_event()
+    if err.len > 0 {
+        ev.kind = UPD_EV_CHECK_ERR
+        ev.error_msg = err
+    } else {
+        ev.kind = UPD_EV_CHECK_OK
+        ev.info = clone_update_info(&info)
+    }
+    ch <- ev
+}
+
+fn upd_worker_apply(mirror string, want_app bool, force bool, allow_insecure bool, ch chan UpdateAsyncEvent) {
+    empty := ""
+    $err := ""
+    res := updater_apply_sync(&empty, &empty, &mirror, &empty, want_app, force, allow_insecure, $&err)
+    $ev := empty_update_event()
+    if err.len > 0 {
+        ev.kind = UPD_EV_APPLY_ERR
+        ev.error_msg = err
+    } else {
+        ev.kind = UPD_EV_APPLY_OK
+        ev.result = clone_update_apply_result(&res)
+    }
+    ch <- ev
+}
+
+fn upd_worker_rollback(ch chan UpdateAsyncEvent) {
+    empty := ""
+    $err := ""
+    restored := updater_rollback_sync(&empty, $&err)
+    $ev := empty_update_event()
+    if err.len > 0 {
+        ev.kind = UPD_EV_ROLLBACK_ERR
+        ev.error_msg = err
+    } else {
+        ev.kind = UPD_EV_ROLLBACK_OK
+        ev.restored_path = restored
+    }
+    ch <- ev
+}
+
+pub fn update_task_start_check(t $&UpdateTaskHost, cfg_mirror &string, allow_insecure bool) bool {
+    if t.busy { << false }
+    t.busy = true
+    t.op = UPD_OP_CHECK
+    want_app := updater_is_macos_app_bundle()
+    xu upd_worker_check(*cfg_mirror + "", want_app, allow_insecure, t.ev_ch)
+    << true
+}
+
+pub fn update_task_start_apply(t $&UpdateTaskHost, cfg_mirror &string, force bool, allow_insecure bool) bool {
+    if t.busy { << false }
+    t.busy = true
+    t.op = UPD_OP_APPLY
+    want_app := updater_is_macos_app_bundle()
+    xu upd_worker_apply(*cfg_mirror + "", want_app, force, allow_insecure, t.ev_ch)
+    << true
+}
+
+pub fn update_task_start_rollback(t $&UpdateTaskHost) bool {
+    if t.busy { << false }
+    t.busy = true
+    t.op = UPD_OP_ROLLBACK
+    xu upd_worker_rollback(t.ev_ch)
+    << true
+}
+
+pub fn update_task_poll(t $&UpdateTaskHost) UpdateAsyncEvent {
+    select {
+        ev := <- t.ev_ch {
+            t.busy = false
+            t.op = UPD_OP_NONE
+            << ev
+        }
+        else {
+            << empty_update_event()
+        }
+    }
+}
+
+pub fn updater_is_cli_invocation(args &[]string) bool {
+    if args.len < 2 { << false }
+    a1 := args[1]
+    if a1 == "self-update" || a1 == "selfupdate" || a1 == "update" || a1 == "upgrade" {
+        << true
+    }
+    for i in 1:args.len {
+        a := args[i]
+        if a == "--check-update" || a == "--update" || a == "--rollback-update" {
+            << true
+        }
+    }
+    << false
+}
+
+fn print_upd_cli_usage() {
+    println("usage: prompt self-update [--check] [--version vX.Y.Z] [--url mirror] [--install-dir dir] [--app-bundle] [--rollback] [--force] [--allow-insecure-http] [--json]")
+    println("aliases: prompt --check-update | prompt --update | prompt --rollback-update")
+}
+
+pub fn updater_run_cli(args &[]string, cfg_mirror &string) int {
+    $check_only := false
+    $want_app := false
+    $rollback := false
+    $force := false
+    $allow_http := false
+    $as_json := false
+    $req_ver := ""
+    $url_ov := ""
+    $install_dir := ""
+    $start_i := 1
+    if args.len >= 2 && (args[1] == "self-update" || args[1] == "selfupdate" || args[1] == "update" || args[1] == "upgrade") {
+        start_i = 2
+    }
+    $i := start_i
+    while i < args.len {
+        a := args[i] + ""
+        if a == "--help" || a == "-h" {
+            print_upd_cli_usage()
+            << 0
+        } else if a == "--check" || a == "-c" || a == "--check-update" {
+            check_only = true
+        } else if a == "--update" {
+            // Apply latest update
+        } else if a == "--rollback" || a == "--rollback-update" {
+            rollback = true
+        } else if a == "--app-bundle" || a == "--desktop" {
+            want_app = true
+        } else if a == "--force" || a == "-f" {
+            force = true
+        } else if a == "--allow-insecure-http" {
+            allow_http = true
+        } else if a == "--json" {
+            as_json = true
+        } else if a == "--version" && i + 1 < args.len {
+            i += 1
+            req_ver = args[i] + ""
+        } else if (a == "--url" || a == "--mirror") && i + 1 < args.len {
+            i += 1
+            url_ov = args[i] + ""
+        } else if a == "--install-dir" && i + 1 < args.len {
+            i += 1
+            install_dir = args[i] + ""
+        } else {
+            eprintln("unknown self-update flag: " + a)
+            print_upd_cli_usage()
+            << 1
+        }
+        i += 1
+    }
+
+    if rollback {
+        $err := ""
+        restored := updater_rollback_sync(&install_dir, $&err)
+        if err.len > 0 {
+            eprintln("rollback failed: " + err)
+            << 1
+        }
+        if as_json {
+            println("{\"ok\":true,\"rolled_back\":true,\"restored_path\":\"" + pcore.json_escape(&restored) + "\",\"install_path\":\"" + pcore.json_escape(&restored) + "\"}")
+        } else {
+            println("Rolled back Prompt from backup: " + restored)
+        }
+        << 0
+    }
+
+    if check_only {
+        use_app := want_app || (install_dir.len == 0 && updater_is_macos_app_bundle())
+        $err := ""
+        info := updater_check_sync(&req_ver, &url_ov, cfg_mirror, use_app, allow_http, $&err)
+        if err.len > 0 {
+            eprintln("update check failed: " + err)
+            << 1
+        }
+        if as_json {
+            println(updater_encode_info_json(&info))
+        } else {
+            println("Current version: " + info.current_version)
+            println("Latest version:  " + info.latest_version + " (" + info.tag + ")")
+            println("Target:          " + info.target)
+            println("Source:          " + info.source)
+            println("Archive:         " + info.archive_name)
+            println("SHA-256:         " + info.expected_sha256)
+            if info.update_available {
+                println("Status:          update available — run 'prompt self-update' to install")
+            } else {
+                println("Status:          up to date")
+            }
+        }
+        << 0
+    }
+
+    $err := ""
+    res := updater_apply_sync(&req_ver, &url_ov, cfg_mirror, &install_dir, want_app, force, allow_http, $&err)
+    if err.len > 0 {
+        if pcore.starts_with(&err, "already up to date") && !as_json {
+            println(err)
+            << 0
+        }
+        eprintln("self-update failed: " + err)
+        << 1
+    }
+    if as_json {
+        println(updater_encode_apply_json(&res))
+    } else {
+        println("Updated Prompt " + res.from_version + " -> " + res.to_version + " (" + res.target + ")")
+        println("  Installed: " + res.install_path)
+        if res.backup_path.len > 0 {
+            println("  Backup:    " + res.backup_path + " (restore via 'prompt self-update --rollback')")
+        }
+        if res.app_bundle_updated { println("  AppBundle: macOS Prompt.app swapped atomically") }
+        if res.companion_updated { println("  Companion: xush binary updated") }
+        println("  SHA-256:   " + res.sha256)
+    }
+    << 0
+}

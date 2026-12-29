@@ -159,6 +159,10 @@ pub fn platform_load_config_at(explicit_path string) pcore.PromptConfig {
     $cfg := pcore.parse_config_xun(&raw)
     cfg.config_path = chosen_path
     if xu_target_os() != PLAT_XUOS {
+        if cfg.update_mirror.len == 0 {
+            env_um := strings.trim_space(&os.getenv("PROMPT_UPDATE_MIRROR"))
+            if env_um.len > 0 { cfg.update_mirror = env_um }
+        }
         env_loc := strings.trim_space(&os.getenv("PROMPT_LOCALE"))
         if env_loc.len > 0 {
             cfg.locale_tag = platform_host_locale_get()

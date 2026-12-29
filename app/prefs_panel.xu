@@ -68,16 +68,21 @@ fn prefs_handle_action(app $&PromptApp, act &widgets.Action) {
         app.prefs_open = false
         app.prefs_key_recording = -1
         app.prefs_color_editing = false
+        app.upd.mirror_editing = false
         app.needs_full_redraw = true
         <<
     }
     if id == app.prefs_ui.tabs_nav && kind == widgets.ACTION_CHANGE {
-        ti := pcore.clamp_i(int(math.round(act.value)), 0, 4)
+        ti := pcore.clamp_i(int(math.round(act.value)), 0, 5)
         app.prefs_tab = ti
         app.prefs_key_recording = -1
         app.prefs_color_editing = false
+        app.upd.mirror_editing = false
         if ti == 3 {
             app.prefs_color_hex = pcore.format_hex_rgb(color_slot_current_rgb(&app.cfg, app.prefs_color_slot))
+        } else if ti == 5 {
+            app.upd.mirror_buf = app.cfg.update_mirror + ""
+            app.upd.has_backup = plat.updater_has_rollback_backup(&"")
         }
         app.needs_full_redraw = true
         <<
@@ -305,7 +310,9 @@ fn prefs_handle_action(app $&PromptApp, act &widgets.Action) {
         app.mark_config_changed()
         <<
     }
-    _ := prefs_handle_action_tabs234(app, act)
+    if !prefs_handle_action_tabs234(app, act) {
+        _ := prefs_handle_action_tab5(app, act)
+    }
 }
 
 fn prefs_dispatch_event(app $&PromptApp, kind int, lx int, ly int, dx f64, dy f64, button int, buttons int, mods int) bool {
@@ -318,6 +325,7 @@ fn prefs_dispatch_event(app $&PromptApp, kind int, lx int, ly int, dx f64, dy f6
         app.prefs_ui.last_cursor = pcore.CUR_ARROW
         foc := app.prefs_ui.screen.focused()
         app.prefs_color_editing = app.prefs_tab == 3 && foc == app.prefs_ui.inp_hex
+        app.upd.mirror_editing = app.prefs_tab == 5 && foc == app.prefs_ui.upd.inp_mirror
         if actions.len > 0 || app.prefs_ui.screen.is_dirty() {
             app.needs_full_redraw = true
             << true
@@ -340,6 +348,7 @@ pub fn handle_prefs_pointer_down(app $&PromptApp, mx int, my int, btn int, mods 
         app.prefs_open = false
         app.prefs_key_recording = -1
         app.prefs_color_editing = false
+        app.upd.mirror_editing = false
         app.needs_full_redraw = true
         << true
     }
@@ -348,6 +357,10 @@ pub fn handle_prefs_pointer_down(app $&PromptApp, mx int, my int, btn int, mods 
     if app.prefs_open && app.prefs_tab == 3 {
         if app.prefs_ui.screen.focused() == app.prefs_ui.inp_hex {
             app.prefs_color_editing = true
+        }
+    } else if app.prefs_open && app.prefs_tab == 5 {
+        if app.prefs_ui.screen.focused() == app.prefs_ui.upd.inp_mirror {
+            app.upd.mirror_editing = true
         }
     }
     app.needs_full_redraw = true
@@ -367,6 +380,8 @@ pub fn handle_prefs_pointer_move(app $&PromptApp, mx int, my int, btns int, mods
     if app.prefs_tab == 1 && (hit == app.prefs_ui.sl_opacity || hit == app.prefs_ui.sl_dim) {
         app.prefs_ui.last_cursor = pcore.CUR_EW_RESIZE
     } else if app.prefs_tab == 3 && hit == app.prefs_ui.inp_hex {
+        app.prefs_ui.last_cursor = pcore.CUR_TEXT
+    } else if app.prefs_tab == 5 && hit == app.prefs_ui.upd.inp_mirror {
         app.prefs_ui.last_cursor = pcore.CUR_TEXT
     } else if hit > 0 && hit != app.prefs_ui.card_root && hit != app.prefs_ui.card_hdr && hit != app.prefs_ui.card_cfg_path {
         app.prefs_ui.last_cursor = pcore.CUR_POINTER

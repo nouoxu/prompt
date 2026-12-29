@@ -145,7 +145,7 @@ fn eval_ui_builtin(words &[]string, nl &string) StageExecOut {
         o = o + "  ui snap <top|bottom|left|right|tl|tr|bl|br|center|maximize|restore>" + *nl
         o = o + "  ui toolbelt|readonly <on|off>      |  ui equalize | ui export" + *nl
         o = o + "  ui bg|fg|cursor-color|selection|accent <#RRGGBB|reset>" + *nl
-        o = o + "  ui ansi <0..15> <#RRGGBB|reset>    |  ui save | ui reset" + *nl
+        o = o + "  ui ansi <0..15> <#RRGGBB|reset>    |  ui save | ui reset | ui update [check]" + *nl
         << StageExecOut{stdout_s: o, stderr_s: "", exit_code: 0, should_exit: false}
     }
     sub := pcore.to_lower_ascii(&words[1])
@@ -164,6 +164,10 @@ fn eval_ui_builtin(words &[]string, nl &string) StageExecOut {
     if sub == "export" {
         seq := esc + "]1337;SetProfile=kv:export=1" + bel
         << StageExecOut{stdout_s: seq + "Exporting active pane transcript" + *nl, stderr_s: "", exit_code: 0, should_exit: false}
+    }
+    if sub == "update" && (words.len == 2 || pcore.to_lower_ascii(&words[2]) == "check") {
+        seq := esc + "]1337;SetProfile=kv:update_check=1" + bel
+        << StageExecOut{stdout_s: seq + "Checking for Prompt updates..." + *nl, stderr_s: "", exit_code: 0, should_exit: false}
     }
     if sub == "pin" && words.len == 2 {
         seq := esc + "]1337;SetProfile=kv:pin=toggle" + bel

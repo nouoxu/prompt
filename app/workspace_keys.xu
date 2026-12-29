@@ -90,6 +90,40 @@ fn (a $&PromptApp) handle_modal_key_down(key int, mods int, is_mac bool, has_shi
         << true
     }
 
+    if a.prefs_open && a.prefs_tab == 5 && a.upd.mirror_editing {
+        if key == 27 {
+            a.upd.mirror_editing = false
+            a.needs_full_redraw = true
+            << true
+        }
+        if key == 13 {
+            a.apply_update_mirror_input()
+            << true
+        }
+        if (mods & (pcore.MOD_CMD | pcore.MOD_CTRL)) != 0 && (key == 118 || key == 86) {
+            clip := plat.host_clipboard_get()
+            if clip.len > 0 {
+                a.upd.mirror_buf = a.upd.mirror_buf + clip
+                if a.prefs_ui.built {
+                    w_set_val($&a.prefs_ui.screen, a.prefs_ui.upd.inp_mirror, a.upd.mirror_buf + "")
+                }
+                a.needs_full_redraw = true
+            }
+            << true
+        }
+        if key == 8 || key == 127 {
+            if a.upd.mirror_buf.len > 0 {
+                a.upd.mirror_buf = (&a.upd.mirror_buf)[0 : a.upd.mirror_buf.len - 1]
+                if a.prefs_ui.built {
+                    w_set_val($&a.prefs_ui.screen, a.prefs_ui.upd.inp_mirror, a.upd.mirror_buf + "")
+                }
+                a.needs_full_redraw = true
+            }
+            << true
+        }
+        << true
+    }
+
     if a.palette_open {
         items := filter_palette_actions(&a.cfg, &a.palette_query)
         if key == 27 {
@@ -457,6 +491,21 @@ pub fn (a $&PromptApp) handle_text_input(txt &string) bool {
         a.prefs_color_hex = hx + ""
         if a.prefs_ui.built {
             w_set_val($&a.prefs_ui.screen, a.prefs_ui.inp_hex, hx + "")
+        }
+        a.needs_full_redraw = true
+        << true
+    }
+    if a.prefs_open && a.prefs_tab == 5 && a.upd.mirror_editing {
+        $mb := a.upd.mirror_buf + ""
+        for i in 0:txt.len {
+            b := (*txt)[i] & 255
+            if b >= 32 && b < 127 && mb.len < 256 {
+                mb.push_byte(b)
+            }
+        }
+        a.upd.mirror_buf = mb + ""
+        if a.prefs_ui.built {
+            w_set_val($&a.prefs_ui.screen, a.prefs_ui.upd.inp_mirror, mb + "")
         }
         a.needs_full_redraw = true
         << true

@@ -16,6 +16,7 @@ Prompt (`org.xulang.prompt`) and `xush` implement published terminal, Unicode, P
 | 8 | IEEE & The Open Group | 2024 | *POSIX.1-2024 / IEEE Std 1003.1-2024* (Shell Command Language & General Terminal Interface: `posix_openpt`, `grantpt`, `unlockpt`, `ptsname`, `termios`, `TIOCSWINSZ`) | https://pubs.opengroup.org/onlinepubs/9799919799/ | `pty/posix_pty.xu`, `pty/pty.xu`, `shell/lexer_ast.xu`, `shell/shell.xu`, `shell/builtins.xu`, `shell/builtins_fs.xu`, `shell/host_exec.xu` |
 | 9 | Microsoft Corporation | 2018–2025 | *Windows Pseudo Console (ConPTY) API* (`CreatePseudoConsole`, `ResizePseudoConsole`, `ClosePseudoConsole`, `PROC_THREAD_ATTRIBUTE_PSEUDOCONSOLE`) | https://learn.microsoft.com/en-us/windows/console/creating-a-pseudoconsole-session | `pty/win_conpty.xu`, `platform/windows.xu` |
 | 10 | Yoav Nir & Adam Langley (after Daniel J. Bernstein) | 2018 | *RFC 8439: ChaCha20 and Poly1305 for IETF Protocols* (`XuDisplayD` AEAD input ring framing on XUOS) | https://www.rfc-editor.org/rfc/rfc8439 | `platform/xuos_abi.xu` |
+| 11 | NIST, IETF, IEEE/The Open Group, PKWARE & Tom Preston-Werner | 2001–2022 | *SHA-256* (FIPS 180-4), *Ed25519* (RFC 8032, optional `SHA256SUMS.txt.sig`), *GZIP* (RFC 1952), *POSIX.1-2001 tar*, *ZIP APPNOTE*, *HTTP Semantics* (RFC 9110), and *Semantic Versioning 2.0.0* (self-update verification, extraction, and version ordering) | https://csrc.nist.gov/publications/detail/fips/180/4/final | `platform/updater.xu`, `platform/updater_host.xu`, `platform/updater_install.xu` |
 
 ## Bundled Fonts
 

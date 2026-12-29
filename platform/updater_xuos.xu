@@ -1,0 +1,104 @@
+@prompt/platform
+$xuos
+
+pub struct UpdateTaskHost {
+    pub busy bool
+    pub op int
+}
+
+pub fn update_task_new() UpdateTaskHost {
+    << UpdateTaskHost{busy: false, op: UPD_OP_NONE}
+}
+
+pub fn update_task_start_check(t $&UpdateTaskHost, cfg_mirror &string, allow_insecure bool) bool {
+    _ := t
+    _ := cfg_mirror
+    _ := allow_insecure
+    << false
+}
+
+pub fn update_task_start_apply(t $&UpdateTaskHost, cfg_mirror &string, force bool, allow_insecure bool) bool {
+    _ := t
+    _ := cfg_mirror
+    _ := force
+    _ := allow_insecure
+    << false
+}
+
+pub fn update_task_start_rollback(t $&UpdateTaskHost) bool {
+    _ := t
+    << false
+}
+
+pub fn update_task_poll(t $&UpdateTaskHost) UpdateAsyncEvent {
+    _ := t
+    << empty_update_event()
+}
+
+pub fn updater_resolve_executable_path(install_dir_override &string) string {
+    _ := install_dir_override
+    << ""
+}
+
+pub fn updater_is_macos_app_bundle() bool { << false }
+
+pub fn updater_has_rollback_backup(install_dir_override &string) bool {
+    _ := install_dir_override
+    << false
+}
+
+pub fn updater_check_sync(
+    requested_tag &string,
+    url_override &string,
+    cfg_mirror &string,
+    want_app_bundle bool,
+    allow_insecure_http bool,
+    out_err $&string
+) UpdateInfo {
+    _ := requested_tag
+    _ := url_override
+    _ := cfg_mirror
+    _ := want_app_bundle
+    _ := allow_insecure_http
+    *out_err = "self-update is not supported on XUOS Ring-3 targets"
+    << empty_update_info()
+}
+
+pub fn updater_apply_sync(
+    requested_tag &string,
+    url_override &string,
+    cfg_mirror &string,
+    install_dir_override &string,
+    want_app_bundle bool,
+    force bool,
+    allow_insecure_http bool,
+    out_err $&string
+) UpdateApplyResult {
+    _ := requested_tag
+    _ := url_override
+    _ := cfg_mirror
+    _ := install_dir_override
+    _ := want_app_bundle
+    _ := force
+    _ := allow_insecure_http
+    *out_err = "self-update is not supported on XUOS Ring-3 targets"
+    << empty_update_apply_result()
+}
+
+pub fn updater_rollback_sync(install_dir_override &string, out_err $&string) string {
+    _ := install_dir_override
+    *out_err = "self-update rollback is not supported on XUOS Ring-3 targets"
+    << ""
+}
+
+pub fn updater_is_cli_invocation(args &[]string) bool {
+    _ := args
+    << false
+}
+
+pub fn updater_run_cli(args &[]string, cfg_mirror &string) int {
+    _ := args
+    _ := cfg_mirror
+    println("self-update is not supported on XUOS Ring-3 targets")
+    << 1
+}

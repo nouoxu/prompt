@@ -45,6 +45,7 @@ run: $(PROMPT_BIN)
 
 smoke: $(PROMPT_BIN) $(XUSH_BIN)
 	./$(PROMPT_BIN) --smoke
+	./$(PROMPT_BIN) self-update --help > /dev/null
 	./$(XUSH_BIN) --version
 	./$(XUSH_BIN) -c "status"
 	./$(XUSH_BIN) -c "printf 'a\nb\na\n' | grep a | wc -l"
@@ -55,6 +56,7 @@ screenshot: $(PROMPT_BIN)
 test:
 	$(XU) run tests/vt_test.xu
 	$(XU) run tests/shell_pty_test.xu
+	$(XU) run tests/updater_test.xu
 
 bench:
 	$(XU) run tests/vt_test.xu -- --bench

@@ -456,6 +456,9 @@ pub fn palette_action_icon(act_id &string) int {
     if *act_id == "open_prefs_profiles" { << ICON_LAYERS }
     if *act_id == "open_prefs_colors" { << ICON_PALETTE }
     if *act_id == "open_prefs_keys" { << ICON_KEYBOARD }
+    if *act_id == "open_prefs_updates" || *act_id == "check_updates" { << ICON_REFRESH }
+    if *act_id == "install_update" { << ICON_SHIELD_CHECK }
+    if *act_id == "rollback_update" { << ICON_UNDO }
     if *act_id == "toggle_timestamps" { << ICON_CLOCK }
     if *act_id == "save_config" || *act_id == "export_transcript" { << ICON_SAVE }
     if *act_id == "toggle_blink" { << ICON_CURSOR }

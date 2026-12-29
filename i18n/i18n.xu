@@ -40,7 +40,27 @@ pub fn tr(loc int, key string) string {
     if key == "tab_profiles" { << tr3(loc, "配置预设", "プロファイル", "Profiles") }
     if key == "tab_colors" { << tr3(loc, "配色", "カラー", "Colors") }
     if key == "tab_keys" { << tr3(loc, "快捷键", "キー", "Keys") }
+    if key == "tab_updates" { << tr3(loc, "更新", "更新", "Updates") }
     if key == "tab_behavior" { << tr3(loc, "行为与Shell", "動作とシェル", "Behavior") }
+    if key == "upd_title" { << tr3(loc, "软件更新（SHA-256 校验）", "ソフトウェア更新 (SHA-256 検証)", "Software Updates (SHA-256 Verified)") }
+    if key == "upd_check" { << tr3(loc, "检查更新", "更新を確認", "Check Updates") }
+    if key == "upd_install" { << tr3(loc, "下载并更新", "今すぐ更新", "Download & Install") }
+    if key == "upd_rollback" { << tr3(loc, "回滚上一版本", "前バージョンに戻す", "Rollback Previous") }
+    if key == "upd_checking" { << tr3(loc, "正在检查新版本...", "更新を確認中...", "Checking for updates...") }
+    if key == "upd_installing" { << tr3(loc, "正在下载并校验 SHA-256 更新包...", "ダウンロード・SHA-256 検証中...", "Downloading & verifying SHA-256...") }
+    if key == "upd_rolling_back" { << tr3(loc, "正在恢复备份版本...", "バックアップを復元中...", "Restoring previous backup...") }
+    if key == "upd_up_to_date" { << tr3(loc, "已是最新版本", "最新バージョンです", "Up to date") }
+    if key == "upd_available" { << tr3(loc, "发现新版本", "新しいバージョンあり", "Update available") }
+    if key == "upd_installed" { << tr3(loc, "更新完成（重启生效）", "更新完了 (再起動で反映)", "Updated (restart to launch)") }
+    if key == "upd_rolled_back" { << tr3(loc, "已回滚（重启生效）", "ロールバック完了 (再起動で反映)", "Rolled back (restart to launch)") }
+    if key == "upd_failed" { << tr3(loc, "更新操作失败", "更新に失敗", "Update failed") }
+    if key == "upd_idle" { << tr3(loc, "点击「检查更新」查询 GitHub Releases 或自定义镜像源。", "「更新を確認」で GitHub Releases またはミラーを確認します。", "Click Check Updates to query GitHub Releases or your mirror.") }
+    if key == "upd_mirror_lbl" { << tr3(loc, "自定义更新镜像源（可选，留空默认 GitHub Releases）", "更新ミラー URL (任意・空欄で GitHub Releases)", "Custom Update Mirror (optional; blank uses GitHub Releases)") }
+    if key == "upd_mirror_apply" { << tr3(loc, "应用镜像", "ミラー適用", "Apply Mirror") }
+    if key == "upd_auto_check" { << tr3(loc, "启动时自动检查更新", "起動時に自動で更新を確認", "Check for updates on startup") }
+    if key == "upd_cli_hdr" { << tr3(loc, "命令行更新与验证", "CLI 更新コマンド", "CLI Self-Update") }
+    if key == "upd_copy_cli" { << tr3(loc, "复制命令", "コピー", "Copy Cmd") }
+    if key == "upd_xuos_note" { << tr3(loc, "XUOS Ring-3 目标暂不支持在线自更新。", "XUOS Ring-3 は自己更新非対応です。", "Self-update is unavailable on XUOS Ring-3 targets.") }
     if key == "palette_title" { << tr3(loc, "命令面板 (Cmd+Shift+P)", "コマンドパレット (Cmd+Shift+P)", "Command Palette (Cmd+Shift+P)") }
     if key == "palette_hint" { << tr3(loc, "输入过滤操作、主题、预设、语言或分屏...", "コマンドやテーマを検索...", "Filter commands, themes, profiles, locale...") }
     if key == "lbl_theme" { << tr3(loc, "配色主题", "テーマ", "Color Scheme") }
