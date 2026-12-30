@@ -36,12 +36,12 @@ Install **Prompt (令台)** as a native desktop app — launch directly from **L
 
 - **macOS (recommended)**:
   ```bash
-  brew install --cask ripetap/tap/prompt
+  brew install --cask nouoxu/tap/prompt
   ```
   Or download `Prompt-*-macos-*.dmg` / `Prompt-*-macos-*.pkg` from [GitHub Releases](https://github.com/nouoxu/prompt/releases/latest). From source: `make install-app` (installs `/Applications/Prompt.app` with `Prompt.icns`, starting in `$HOME` automatically).
 - **Windows (`x64` / `arm64`)**: Download `prompt-*-windows-*.zip`, unzip, and double-click `prompt.exe` (`IMAGE_SUBSYSTEM_WINDOWS_GUI`, no extra `cmd.exe` popup; `xush.exe` remains console CLI).
 - **Linux (`x64` / `arm64` / `riscv64` / `loongarch64`)**: Download `prompt-*-linux-*.tar.gz`, extract, and run `./install-desktop.sh` to install `prompt.svg` and `prompt.desktop`.
-- **Optional CLI formula** (Linux / headless): `brew install ripetap/tap/prompt`.
+- **Optional CLI formula** (Linux / headless): `brew install nouoxu/tap/prompt`.
 
 Full download table: [prompt.xulang.org/install/](https://prompt.xulang.org/install/).
 

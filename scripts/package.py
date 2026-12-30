@@ -604,7 +604,7 @@ def assemble_release(
         "## Install via Homebrew (macOS / Linux)",
         "",
         "```sh",
-        "brew install ripetap/tap/prompt",
+        "brew install nouoxu/tap/prompt",
         "```",
         "",
         "## Checksum Verification",

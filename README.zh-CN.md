@@ -36,12 +36,12 @@
 
 - **macOS（推荐）**：
   ```bash
-  brew install --cask ripetap/tap/prompt
+  brew install --cask nouoxu/tap/prompt
   ```
   或前往 [GitHub Releases](https://github.com/nouoxu/prompt/releases/latest) 下载 `Prompt-*-macos-*.dmg` / `Prompt-*-macos-*.pkg` 双击安装。源码直装：`make install-app`（安装带 `Prompt.icns` 图标的 `/Applications/Prompt.app`，默认进入 `$HOME`）。
 - **Windows（`x64` / `arm64`）**：下载 `prompt-*-windows-*.zip` 解压后双击 `prompt.exe`（`IMAGE_SUBSYSTEM_WINDOWS_GUI`，不弹出多余 `cmd.exe` 黑框；`xush.exe` 保留控制台模式）。
 - **Linux（`x64` / `arm64` / `riscv64` / `loongarch64`）**：下载 `prompt-*-linux-*.tar.gz` 解压后执行 `./install-desktop.sh` 注册 `prompt.svg` 图标与 `prompt.desktop`。
-- **可选 CLI 安装**（Linux / 无头环境）：`brew install ripetap/tap/prompt`。
+- **可选 CLI 安装**（Linux / 无头环境）：`brew install nouoxu/tap/prompt`。
 
 完整下载说明请访问 [prompt.xulang.org/zh/install/](https://prompt.xulang.org/zh/install/)。
 
