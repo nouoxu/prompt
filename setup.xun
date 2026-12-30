@@ -1,0 +1,25 @@
+# Universal installer manifest for xu setup (XUPACK02)
+name: Prompt
+id: org.xulang.prompt
+version: !ver 0.3.2
+publisher: Xu Language Project
+description: Pure-Xu GPU Terminal Emulator, VT500 Engine & xush Shell
+homepage: https://prompt.xulang.org
+accent: FF385C
+icon: assets/logo.png
+license: LICENSE
+compression: zstd
+compression_level: 6
+bins:
+  - prompt.exe
+  - xush.exe
+add_to_path: !b true
+shortcuts: !b true
+desktop_shortcut: !b false
+terminal: !b false
+app_category: System;TerminalEmulator;
+prefix:
+  macos: ~/.local/share/prompt
+  linux: ~/.local/share/prompt
+  windows_user: "%LOCALAPPDATA%\\Prompt"
+  windows_system: "%ProgramFiles%\\Prompt"

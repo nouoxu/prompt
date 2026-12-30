@@ -203,11 +203,41 @@ jobs:
       - name: Package release archive
         run: |
           mkdir -p dist/staged
-          if [ "$(uname -s)" = "Darwin" ]; then
-            python3 scripts/package.py --target "${{ matrix.target }}" --bin "build/prompt" --xush-bin "build/xush" --out-dir dist/staged --archive --macos-app
-          else
-            python3 scripts/package.py --target "${{ matrix.target }}" --bin "build/prompt${{ matrix.ext }}" --xush-bin "build/xush${{ matrix.ext }}" --out-dir dist/staged --archive
-          fi
+          case "${{ matrix.target }}" in
+            macos-*)
+              python3 scripts/package.py --target "${{ matrix.target }}" --bin "build/prompt" --xush-bin "build/xush" --out-dir dist/staged --archive --macos-app
+              ;;
+            windows-*)
+              python3 scripts/package.py --target "${{ matrix.target }}" --bin "build/prompt${{ matrix.ext }}" --xush-bin "build/xush${{ matrix.ext }}" --out-dir dist/staged --archive --windows-installer
+              ;;
+            *)
+              python3 scripts/package.py --target "${{ matrix.target }}" --bin "build/prompt${{ matrix.ext }}" --xush-bin "build/xush${{ matrix.ext }}" --out-dir dist/staged --archive
+              ;;
+          esac
+
+      - name: Verify Windows installer silent install & uninstall [Windows]
+        if: runner.os == 'Windows'
+        run: |
+          SETUP_EXE="$(ls dist/staged/Prompt-*-${{ matrix.target }}-setup.exe | head -n 1)"
+          test -f "$SETUP_EXE"
+          SETUP_WIN="$(cygpath -w "$(realpath "$SETUP_EXE")")"
+          "$XU" setup inspect "$SETUP_WIN" --verify
+          VERIFY_DIR="$RUNNER_TEMP/prompt-verify"
+          INST_POSIX="$RUNNER_TEMP/prompt-inst-test"
+          rm -rf "$VERIFY_DIR" "$INST_POSIX"
+          mkdir -p "$VERIFY_DIR"
+          cp "$SETUP_EXE" "$VERIFY_DIR/setup.exe"
+          INST_WIN="$(cygpath -w "$INST_POSIX")"
+          VERIFY_EXE_WIN="$(cygpath -w "$VERIFY_DIR/setup.exe")"
+          MSYS_NO_PATHCONV=1 "$VERIFY_DIR/setup.exe" --yes --current-user --prefix "$INST_WIN" --no-modify-path --no-shortcuts
+          test -f "$INST_POSIX/prompt.exe"
+          test -f "$INST_POSIX/xush.exe"
+          test -f "$INST_POSIX/uninstall.cmd"
+          "$INST_POSIX/prompt.exe" --version
+          "$INST_POSIX/xush.exe" --version
+          MSYS_NO_PATHCONV=1 "$VERIFY_DIR/setup.exe" --uninstall --yes --prefix "$INST_WIN" --no-modify-path --no-shortcuts
+          test ! -d "$INST_POSIX"
+          echo "PASS: verified $VERIFY_EXE_WIN silent install and uninstall"
 
       - name: Upload staged native archive
         uses: actions/upload-artifact@v4

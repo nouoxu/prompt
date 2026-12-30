@@ -160,6 +160,80 @@ def macos_pkg_name(version: str, target: str) -> str:
     return f"Prompt-{version}-{target}.pkg"
 
 
+def windows_installer_name(version: str, target: str) -> str:
+    return f"Prompt-{version}-{target}-setup.exe"
+
+
+def verify_pe_xupack_installer(setup_exe: Path, target: str, xu_bin: str, env: dict[str, str]) -> None:
+    if not setup_exe.is_file() or setup_exe.stat().st_size <= 0:
+        raise SystemExit(f"Expected Windows installer not produced: {setup_exe}")
+    data = setup_exe.read_bytes()
+    if len(data) < 0x80 or data[:2] != b"MZ":
+        raise SystemExit(f"Windows installer is not a valid PE/MZ executable: {setup_exe}")
+    pe_off = int.from_bytes(data[0x3C:0x40], "little")
+    if pe_off + 6 > len(data) or data[pe_off:pe_off + 4] != b"PE\x00\x00":
+        raise SystemExit(f"Invalid PE header in Windows installer: {setup_exe}")
+    machine = int.from_bytes(data[pe_off + 4:pe_off + 6], "little")
+    exp_machine = 0xAA64 if target == "windows-arm64" else 0x8664
+    if machine != exp_machine:
+        raise SystemExit(f"Unexpected PE machine {hex(machine)} for {target} (expected {hex(exp_machine)}) in {setup_exe}")
+    if not data.endswith(b"XUPACK02"):
+        raise SystemExit(f"Windows installer missing XUPACK02 trailer: {setup_exe}")
+    res = subprocess.run(
+        [xu_bin, "setup", "inspect", str(setup_exe.resolve()), "--verify", "--json"],
+        cwd=ROOT,
+        env=env,
+        capture_output=True,
+        text=True,
+    )
+    if res.returncode != 0:
+        raise SystemExit(
+            f"xu setup inspect --verify failed (rc={res.returncode}) for {setup_exe}:\n"
+            f"{res.stdout}\n{res.stderr}"
+        )
+    stdout = res.stdout.strip()
+    if stdout.startswith("{"):
+        info = json.loads(stdout)
+        verify_msg = str(info.get("verify", ""))
+        if not verify_msg.startswith("OK"):
+            raise SystemExit(f"xu setup inspect verification failed for {setup_exe}: {verify_msg!r}")
+
+
+def build_windows_installer(
+    out_dir: Path,
+    target: str,
+    version: str,
+    stage_dir: Path,
+    make_archive: bool,
+    stub_path: Path | None = None,
+) -> Path:
+    """Pack a single-file Windows XUPACK02 installer via `xu setup pack`."""
+    xu_bin = find_xu_compiler()
+    env = xu_build_env()
+    setup_exe = (out_dir / windows_installer_name(version, target)).resolve()
+    cmd = [
+        xu_bin, "setup", "pack", str((ROOT / "setup.xun").resolve()),
+        "--version", version,
+        "--target", target,
+        "--format", "exe",
+        "--source", str(stage_dir.resolve()),
+        "--icon", str((ROOT / "assets" / "logo.png").resolve()),
+        "--license", str((ROOT / "LICENSE").resolve()),
+        "--path-dir", "",
+        "--bin", "prompt.exe",
+        "--bin", "xush.exe",
+        "-o", str(setup_exe),
+    ]
+    if stub_path is not None:
+        cmd.extend(["--stub", str(stub_path.resolve())])
+    subprocess.run(cmd, cwd=ROOT, env=env, check=True)
+    verify_pe_xupack_installer(setup_exe, target, xu_bin, env)
+    if make_archive:
+        write_sha256_entry(out_dir / "SHA256SUMS.txt", setup_exe)
+    print(f"PASS: Created Windows XUPACK02 installer {setup_exe.name}")
+    return setup_exe
+
+
 ICNS_PNG_TYPES = (
     (16, b"icp4"),
     (32, b"icp5"),
@@ -400,6 +474,8 @@ def build_portable_dist(
     prompt_bin: Path,
     xush_bin: Path | None,
     make_archive: bool,
+    windows_installer: bool = False,
+    stub_path: Path | None = None,
 ) -> None:
     bin_name, _, xush_name, _ = TARGET_BINS[target]
     with tempfile.TemporaryDirectory(prefix="prompt-portable-stage-") as tmp:
@@ -489,6 +565,8 @@ echo "Installed Prompt to $APP_DIR (launcher: $APPS_DIR/prompt.desktop)"
             print(f"PASS: Created portable archive {arch.name}")
         else:
             print(f"PASS: Staged portable directory at {stage}")
+        if windows_installer:
+            build_windows_installer(out_dir, target, version, stage, make_archive, stub_path)
 
 
 def is_release_asset_file(path: Path) -> bool:
@@ -543,6 +621,8 @@ def assemble_release(
             direct_rows.append((f"{lbl} Disk Image", macos_dmg_name(version, t)))
             direct_rows.append((f"{lbl} Installer Package", macos_pkg_name(version, t)))
             bundle_rows.append((f"{lbl} App Bundle", macos_app_archive_name(version, t)))
+        elif t.startswith("windows-"):
+            direct_rows.append((f"{lbl} Installer", windows_installer_name(version, t)))
         direct_rows.append((f"{lbl} (`prompt`)", standalone_prompt_name(t)))
         xn = standalone_xush_name(t)
         if xn is not None:
@@ -644,6 +724,8 @@ def main() -> int:
     parser.add_argument("--xush-bin", type=Path, default=None, help="Path to prebuilt xush binary (hosted targets)")
     parser.add_argument("--out-dir", type=Path, default=ROOT / "build" / "dist", help="Output distribution directory")
     parser.add_argument("--macos-app", action="store_true", help="Build Prompt.app, .dmg, .pkg, and -app.tar.gz")
+    parser.add_argument("--windows-installer", action="store_true", help="Build Windows XUPACK02 setup.exe installer via xu setup pack")
+    parser.add_argument("--stub", type=Path, default=None, help="Optional explicit xu-setup stub path for --windows-installer")
     parser.add_argument("--keep-app", type=Path, default=None, help="Optional local path to preserve Prompt.app copy")
     parser.add_argument("--standalone", action="store_true", help="Stage direct standalone prompt/xush executables")
     parser.add_argument("--archive", action="store_true", help="Create portable archives, standalone binaries, and SHA256SUMS.txt")
@@ -692,9 +774,20 @@ def main() -> int:
     assert prompt_bin is not None
     xush_bin = ensure_binary(target, args.xush_bin.resolve() if args.xush_bin else None, True)
 
+    if args.windows_installer and not target.startswith("windows-"):
+        raise SystemExit("--windows-installer requires a windows-* target")
     if args.standalone or args.archive:
         stage_standalone_binaries(out_dir, target, prompt_bin, xush_bin, args.archive)
-    build_portable_dist(out_dir, target, version, prompt_bin, xush_bin, args.archive)
+    build_portable_dist(
+        out_dir,
+        target,
+        version,
+        prompt_bin,
+        xush_bin,
+        args.archive,
+        windows_installer=args.windows_installer,
+        stub_path=args.stub.resolve() if args.stub else None,
+    )
     if args.macos_app:
         if not target.startswith("macos-"):
             raise SystemExit("--macos-app requires a macos-* target")
