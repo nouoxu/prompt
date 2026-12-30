@@ -36,12 +36,12 @@
 
 - **macOS（推荐）**：
   ```bash
-  brew install --cask xu-language/tap/prompt
+  brew install --cask ripetap/tap/prompt
   ```
-  或前往 [GitHub Releases](https://github.com/xu-language/prompt/releases/latest) 下载 `Prompt-*-macos-*.dmg` / `Prompt-*-macos-*.pkg` 双击安装。源码直装：`make install-app`（安装带 `Prompt.icns` 图标的 `/Applications/Prompt.app`，默认进入 `$HOME`）。
+  或前往 [GitHub Releases](https://github.com/nouoxu/prompt/releases/latest) 下载 `Prompt-*-macos-*.dmg` / `Prompt-*-macos-*.pkg` 双击安装。源码直装：`make install-app`（安装带 `Prompt.icns` 图标的 `/Applications/Prompt.app`，默认进入 `$HOME`）。
 - **Windows（`x64` / `arm64`）**：下载 `prompt-*-windows-*.zip` 解压后双击 `prompt.exe`（`IMAGE_SUBSYSTEM_WINDOWS_GUI`，不弹出多余 `cmd.exe` 黑框；`xush.exe` 保留控制台模式）。
 - **Linux（`x64` / `arm64` / `riscv64` / `loongarch64`）**：下载 `prompt-*-linux-*.tar.gz` 解压后执行 `./install-desktop.sh` 注册 `prompt.svg` 图标与 `prompt.desktop`。
-- **可选 CLI 安装**（Linux / 无头环境）：`brew install xu-language/tap/prompt`。
+- **可选 CLI 安装**（Linux / 无头环境）：`brew install ripetap/tap/prompt`。
 
 完整下载说明请访问 [prompt.xulang.org/zh/install/](https://prompt.xulang.org/zh/install/)。
 
@@ -69,4 +69,4 @@ Prompt 与 `xush` 遵循的终端模拟、Unicode、POSIX、ConPTY 与 RFC 标�
 
 ## 开源许可
 
-代码采用 [MIT 许可证](LICENSE) 发布（Copyright (c) 2026 xu-language）；`assets/` 内置字体遵循 SIL OFL 1.1 / Apache 2.0 协议（详见 [`assets/FONT_LICENSE.txt`](assets/FONT_LICENSE.txt)）。
+代码采用 [MIT 许可证](LICENSE) 发布（Copyright (c) 2026 ripetap）；`assets/` 内置字体遵循 SIL OFL 1.1 / Apache 2.0 协议（详见 [`assets/FONT_LICENSE.txt`](assets/FONT_LICENSE.txt)）。

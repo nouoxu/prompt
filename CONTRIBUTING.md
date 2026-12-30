@@ -2,7 +2,7 @@
 
 Thank you for your interest in contributing to **Prompt (令台)**!
 
-This repository is licensed under the [MIT License](LICENSE), is open to community Pull Requests, and follows the [XU GitHub Repository Rules](https://github.com/xu-language/website/blob/main/.github/REPOSITORY_RULES.md) and [XU Coding Standards](https://github.com/xu-language/xu/blob/main/.github/XU_CODING_STANDARDS.md).
+This repository is licensed under the [MIT License](LICENSE), is open to community Pull Requests, and follows the [XU GitHub Repository Rules](https://github.com/ripetap/website/blob/main/.github/REPOSITORY_RULES.md) and [XU Coding Standards](https://github.com/ripetap/xu/blob/main/.github/XU_CODING_STANDARDS.md).
 
 ## Workflow
 

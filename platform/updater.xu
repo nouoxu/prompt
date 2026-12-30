@@ -3,9 +3,9 @@
 pcore #prompt/core
 #strings
 
-pub const GITHUB_REPO = "xu-language/prompt"
-pub const GITHUB_API_BASE = "https://api.github.com/repos/xu-language/prompt/releases"
-pub const GITHUB_WEB_BASE = "https://github.com/xu-language/prompt/releases"
+pub const GITHUB_REPO = "nouoxu/prompt"
+pub const GITHUB_API_BASE = "https://api.github.com/repos/nouoxu/prompt/releases"
+pub const GITHUB_WEB_BASE = "https://github.com/nouoxu/prompt/releases"
 pub const APP_BUNDLE_NAME = "Prompt.app"
 pub const BIN_BASE_NAME = "prompt"
 pub const COMPANION_BIN_NAME = "xush"

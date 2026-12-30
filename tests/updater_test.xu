@@ -243,7 +243,7 @@ fn main() {
     $uerr := ""
     s.check(!plat.updater_validate_url(&"http://evil.example.com/releases", false, $&uerr), "refuses remote insecure HTTP")
     s.check(plat.updater_validate_url(&"http://evil.example.com/releases", true, $&uerr), "allows HTTP when explicitly opted in")
-    s.check(plat.updater_validate_url(&"https://github.com/xu-language/prompt/releases", false, $&uerr), "allows HTTPS")
+    s.check(plat.updater_validate_url(&"https://github.com/nouoxu/prompt/releases", false, $&uerr), "allows HTTPS")
     s.check(plat.updater_validate_url(&"http://127.0.0.1:18080/releases", false, $&uerr), "allows loopback HTTP")
     s.check(!plat.updater_validate_url(&"ftp://example.com/x", false, $&uerr), "rejects non-HTTP scheme")
 

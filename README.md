@@ -36,12 +36,12 @@ Install **Prompt (令台)** as a native desktop app — launch directly from **L
 
 - **macOS (recommended)**:
   ```bash
-  brew install --cask xu-language/tap/prompt
+  brew install --cask ripetap/tap/prompt
   ```
-  Or download `Prompt-*-macos-*.dmg` / `Prompt-*-macos-*.pkg` from [GitHub Releases](https://github.com/xu-language/prompt/releases/latest). From source: `make install-app` (installs `/Applications/Prompt.app` with `Prompt.icns`, starting in `$HOME` automatically).
+  Or download `Prompt-*-macos-*.dmg` / `Prompt-*-macos-*.pkg` from [GitHub Releases](https://github.com/nouoxu/prompt/releases/latest). From source: `make install-app` (installs `/Applications/Prompt.app` with `Prompt.icns`, starting in `$HOME` automatically).
 - **Windows (`x64` / `arm64`)**: Download `prompt-*-windows-*.zip`, unzip, and double-click `prompt.exe` (`IMAGE_SUBSYSTEM_WINDOWS_GUI`, no extra `cmd.exe` popup; `xush.exe` remains console CLI).
 - **Linux (`x64` / `arm64` / `riscv64` / `loongarch64`)**: Download `prompt-*-linux-*.tar.gz`, extract, and run `./install-desktop.sh` to install `prompt.svg` and `prompt.desktop`.
-- **Optional CLI formula** (Linux / headless): `brew install xu-language/tap/prompt`.
+- **Optional CLI formula** (Linux / headless): `brew install ripetap/tap/prompt`.
 
 Full download table: [prompt.xulang.org/install/](https://prompt.xulang.org/install/).
 
@@ -69,4 +69,4 @@ Contributions are welcome — see [CONTRIBUTING.md](CONTRIBUTING.md). Prompt is 
 
 ## License
 
-[MIT License](LICENSE) — Copyright (c) 2026 xu-language. Bundled fonts in `assets/` are licensed under SIL OFL 1.1 / Apache 2.0 (see [`assets/FONT_LICENSE.txt`](assets/FONT_LICENSE.txt)).
+[MIT License](LICENSE) — Copyright (c) 2026 ripetap. Bundled fonts in `assets/` are licensed under SIL OFL 1.1 / Apache 2.0 (see [`assets/FONT_LICENSE.txt`](assets/FONT_LICENSE.txt)).
