@@ -566,8 +566,10 @@ fn test_window_pin_and_snap(s $&TestSuite) {
     app.win_ctrl_policy = plat.WindowControlPolicy{show_min: false, show_max: false, show_pin: false}
     app.want_window_minimize = false
     app.want_window_maximize = false
-    _ := app.handle_pointer_down(42, 19)
-    s.check(!app.want_window_minimize && !app.want_window_maximize && !app.cfg.always_on_top && plat.win_ctrl_left_inset(&app.win_ctrl_policy) == 47 && plat.win_ctrl_hit_btn(&app.win_ctrl_policy, 0, 0, 19, 19) == plat.WIN_BTN_CLOSE, "close-only policy fills centered 32x32 square and keeps left inset 47")
+    _ := app.handle_pointer_down(27, 11)
+    _ := app.handle_pointer_down(11, 27)
+    _ := app.handle_pointer_down(27, 27)
+    s.check(!app.want_window_minimize && !app.want_window_maximize && !app.cfg.always_on_top && plat.win_ctrl_slots(&app.win_ctrl_policy).len == 4 && plat.win_ctrl_left_inset(&app.win_ctrl_policy) == 47 && plat.win_ctrl_hit_btn(&app.win_ctrl_policy, 0, 0, 11, 11) == plat.WIN_BTN_CLOSE && plat.win_ctrl_hit_btn(&app.win_ctrl_policy, 0, 0, 27, 11) == -1 && plat.win_ctrl_hit_btn(&app.win_ctrl_policy, 0, 0, 11, 27) == -1 && plat.win_ctrl_hit_btn(&app.win_ctrl_policy, 0, 0, 27, 27) == -1, "close-only policy renders 4 fixed slots with disabled optional buttons non-interactive")
     app.win_ctrl_policy = plat.win_ctrl_policy_default()
 
     // Command Palette actions & keyboard shortcuts

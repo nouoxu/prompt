@@ -133,11 +133,16 @@ pub fn platform_win_ctrl_policy() WindowControlPolicy {
 }
 
 pub fn win_ctrl_slots(p &WindowControlPolicy) []int {
-    $out := [WIN_BTN_CLOSE]
-    if p.show_max { out.push(WIN_BTN_MAX) }
-    if p.show_min { out.push(WIN_BTN_MIN) }
-    if p.show_pin { out.push(WIN_BTN_PIN) }
-    << out
+    _ := p
+    << [WIN_BTN_CLOSE, WIN_BTN_MAX, WIN_BTN_MIN, WIN_BTN_PIN]
+}
+
+pub fn win_ctrl_slot_enabled(p &WindowControlPolicy, kind int) bool {
+    if kind == WIN_BTN_CLOSE { << true }
+    if kind == WIN_BTN_MAX { << p.show_max }
+    if kind == WIN_BTN_MIN { << p.show_min }
+    if kind == WIN_BTN_PIN { << p.show_pin }
+    << false
 }
 
 pub fn win_ctrl_count(p &WindowControlPolicy) int {
@@ -149,27 +154,18 @@ pub fn win_ctrl_count(p &WindowControlPolicy) int {
 }
 
 pub fn win_ctrl_cols(p &WindowControlPolicy) int {
-    if win_ctrl_count(p) <= 1 { << 1 }
+    _ := p
     << 2
 }
 
 pub fn win_ctrl_slot_center(n int, si int, wx int, wy int, out_cx $&int, out_cy $&int) {
+    _ := n
     bx := wx + WIN_CTRL_MARGIN
     by := wy + WIN_CTRL_MARGIN
-    if n <= 1 {
-        *out_cx = bx + 16
-        *out_cy = by + 16
-        <<
-    }
-    if n == 2 {
-        *out_cx = bx + 8 + si * 16
-        *out_cy = by + 16
-        <<
-    }
     col := si % 2
     row := si / 2
-    *out_cx = bx + 8 + col * 16
-    *out_cy = by + 8 + row * 16
+    *out_cx = bx + pcore.sel_i(col == 0, 7, 24)
+    *out_cy = by + pcore.sel_i(row == 0, 7, 24)
 }
 
 pub fn win_ctrl_cluster_bounds(p &WindowControlPolicy, wx int, wy int, out_x0 $&int, out_y0 $&int, out_x1 $&int, out_y1 $&int) {
@@ -200,12 +196,10 @@ pub fn win_ctrl_hit_btn(p &WindowControlPolicy, wx int, wy int, mx int, my int) 
     by := wy + WIN_CTRL_MARGIN
     if mx < bx || mx >= bx + 32 || my < by || my >= by + 32 { << -1 }
     slots := win_ctrl_slots(p)
-    n := slots.len
-    if n <= 1 { << slots[0] }
-    if n == 2 { << slots[pcore.sel_i(mx < bx + 16, 0, 1)] }
     si := pcore.sel_i(my < by + 16, 0, 1) * 2 + pcore.sel_i(mx < bx + 16, 0, 1)
-    if si < n { << slots[si] }
-    << -1
+    kind := slots[si]
+    if !win_ctrl_slot_enabled(p, kind) { << -1 }
+    << kind
 }
 
 pub fn platform_mod_label() string {

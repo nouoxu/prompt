@@ -182,20 +182,57 @@ fn draw_quad_tile(raster $&plat.SwRaster, x int, y int, w int, h int, r int, mas
     if (mask & 8) == 0 { raster.fill_rect(x, y + h - er, er, er, fill) }
 }
 
+fn wc_isqrt(n int) int {
+    $r := 0
+    while (r + 1) * (r + 1) <= n { r += 1 }
+    << r
+}
+
+fn draw_shaded_quad_tile(raster $&plat.SwRaster, x int, y int, w int, h int, r int, mask int, fill int) {
+    er := pcore.min_i(r, pcore.min_i(w, h) / 2)
+    draw_quad_tile(raster, x, y, w, h, er, mask, fill)
+    mid := h / 2
+    bot_d := h - 1 - mid
+    for ly in 0:h {
+        $lx0 := 0
+        $lx1 := w
+        if (mask & 1) != 0 && ly < er {
+            dy := er - ly
+            ins := er - wc_isqrt(er * er - dy * dy) + 1
+            if ins > lx0 { lx0 = ins }
+        }
+        if (mask & 8) != 0 && ly >= h - er {
+            dy := ly - (h - 1 - er)
+            ins := er - wc_isqrt(er * er - dy * dy) + 1
+            if ins > lx0 { lx0 = ins }
+        }
+        if (mask & 2) != 0 && ly < er {
+            dy := er - ly
+            ins := er - wc_isqrt(er * er - dy * dy) + 1
+            if w - ins < lx1 { lx1 = w - ins }
+        }
+        if (mask & 4) != 0 && ly >= h - er {
+            dy := ly - (h - 1 - er)
+            ins := er - wc_isqrt(er * er - dy * dy) + 1
+            if w - ins < lx1 { lx1 = w - ins }
+        }
+        if lx1 > lx0 {
+            if ly < mid && mid > 0 {
+                a := 36 - (ly * 36) / mid
+                if a > 0 { raster.fill_rect_alpha(x + lx0, y + ly, lx1 - lx0, 1, 0xFFFFFF, a) }
+            } else if ly >= mid && bot_d > 0 {
+                a := ((ly - mid) * 28) / bot_d
+                if a > 0 { raster.fill_rect_alpha(x + lx0, y + ly, lx1 - lx0, 1, 0x000000, a) }
+            }
+        }
+    }
+}
+
 fn draw_modal_close_box(raster $&plat.SwRaster, th &pcore.TermTheme, bx int, by int, tl_r int, hov bool) {
     _ := tl_r
-    cx := bx + 16
-    cy := by + 16
-    mask := 15
-    if hov {
-        draw_quad_tile(raster, bx, by, 32, 32, 8, mask, 0xFF5F57)
-        raster.draw_vec_close(cx, cy, 5, 0x4D0000)
-    } else {
-        idle_bg := pcore.sel_i(th.is_dark, 0x71717A, 0xA1A1AA)
-        idle_gly := pcore.sel_i(th.is_dark, 0x18181B, 0x27272A)
-        draw_quad_tile(raster, bx, by, 32, 32, 8, mask, idle_bg)
-        raster.draw_vec_close(cx, cy, 5, idle_gly)
-    }
+    fill := pcore.sel_i(th.is_dark, pcore.sel_i(hov, 0xFF5F57, 0xC94A44), pcore.sel_i(hov, 0xE5433B, 0xED6A63))
+    draw_shaded_quad_tile(raster, bx, by, 22, 22, 5, 15, fill)
+    if hov { raster.draw_vec_close(bx + 11, by + 11, 4, 0x4D0000) }
 }
 
 fn (a $&PromptApp) render_tab_strip(raster $&plat.SwRaster, fonts $&prend.FontContext, tb_y int, start_x int, bar_h int, is_bottom bool, track_bg int, ws_alpha int) {
@@ -432,78 +469,70 @@ pub fn (a $&PromptApp) render(raster $&plat.SwRaster, fonts $&prend.FontContext)
                 raster.fill_circle_q8(wc_x0 + 26, wc_y0 + 26, 17, 0x2563EB, 255)
             }
         } else {
-            idle_bg := pcore.sel_i(a.theme.is_dark, 0x71717A, 0xA1A1AA)
-            idle_gly := pcore.sel_i(a.theme.is_dark, 0x18181B, 0x27272A)
-            wc_n := wc_slots.len
-            for si in 0:wc_n {
+            dis_bg := pcore.sel_i(a.theme.is_dark, 0x52525B, 0xC4C4CC)
+            hcol := pcore.sel_i(a.hover_x < wc_x0 + 16, 0, 1)
+            hrow := pcore.sel_i(a.hover_y < wc_y0 + 16, 0, 1)
+            wc_cbg := raster.save_bg_rect(wc_x0 + 12, wc_y0 + 12, 8, 8)
+            for si in 0:4 {
                 kind := wc_slots[si]
-                $tx := wc_x0
-                $ty := wc_y0
-                $tw := 32
-                $th_i := 32
-                $mask := 15
-                if wc_n == 2 {
-                    tx = wc_x0 + si * 16
-                    tw = 16
-                    mask = pcore.sel_i(si == 0, 9, 6)
-                } else if wc_n >= 3 {
-                    col := si % 2
-                    row := si / 2
-                    tx = wc_x0 + col * 16
-                    ty = wc_y0 + row * 16
-                    tw = 16
-                    th_i = 16
-                    if si == 0 { mask = 1 }
-                    else if si == 1 { mask = 2 }
-                    else if si == 2 { mask = 8 }
-                    else { mask = 4 }
-                }
-                bh := a.hover_x >= tx && a.hover_x < tx + tw && a.hover_y >= ty && a.hover_y < ty + th_i
-                $fill := idle_bg
-                $fg := idle_gly
-                if kind == plat.WIN_BTN_PIN && a.cfg.always_on_top {
-                    fill = pcore.sel_i(bh, 0x1D4ED8, 0x2563EB)
-                    fg = 0xFFFFFF
-                } else if bh {
+                enabled := plat.win_ctrl_slot_enabled(&a.win_ctrl_policy, kind)
+                col := si % 2
+                row := si / 2
+                $mask := 4
+                if si == 0 { mask = 1 } else if si == 1 { mask = 2 } else if si == 2 { mask = 8 }
+                bh := enabled && col == hcol && row == hrow
+                tw := pcore.sel_i(bh, 16, 15)
+                th_i := pcore.sel_i(bh, 16, 15)
+                tx := pcore.sel_i(col == 0, wc_x0, wc_x0 + 32 - tw)
+                ty := pcore.sel_i(row == 0, wc_y0, wc_y0 + 32 - th_i)
+                $fill := dis_bg
+                $fg := 0x4D0000
+                if enabled {
                     if kind == plat.WIN_BTN_CLOSE {
-                        fill = 0xFF5F57
-                        fg = 0x4D0000
-                    } else if kind == plat.WIN_BTN_MIN {
-                        fill = 0xFEBC2E
-                        fg = 0x6B4400
+                        fill = pcore.sel_i(a.theme.is_dark, pcore.sel_i(bh, 0xFF5F57, 0xC94A44), pcore.sel_i(bh, 0xE5433B, 0xED6A63))
                     } else if kind == plat.WIN_BTN_MAX {
-                        fill = 0x28C840
+                        fill = pcore.sel_i(a.theme.is_dark, pcore.sel_i(bh, 0x28C840, 0x1F9E34), pcore.sel_i(bh, 0x1DAB32, 0x3CC452))
                         fg = 0x064E18
+                    } else if kind == plat.WIN_BTN_MIN {
+                        fill = pcore.sel_i(a.theme.is_dark, pcore.sel_i(bh, 0xFEBC2E, 0xCC9320), pcore.sel_i(bh, 0xE09B14, 0xF4BE46))
+                        fg = 0x6B4400
                     } else if kind == plat.WIN_BTN_PIN {
-                        fill = 0x38BDF8
-                        fg = 0x082F49
+                        if a.cfg.always_on_top {
+                            fill = pcore.sel_i(a.theme.is_dark, pcore.sel_i(bh, 0x3B82F6, 0x2563EB), pcore.sel_i(bh, 0x1D4ED8, 0x3B82F6))
+                            fg = 0xFFFFFF
+                        } else {
+                            fill = pcore.sel_i(a.theme.is_dark, pcore.sel_i(bh, 0x38BDF8, 0x258FC2), pcore.sel_i(bh, 0x0D92D4, 0x52BFF2))
+                            fg = 0x082F49
+                        }
                     }
                 }
-                draw_quad_tile(raster, tx, ty, tw, th_i, 8, mask, fill)
-                cx := tx + tw / 2
-                by_c := ty + th_i / 2
-                if kind == plat.WIN_BTN_PIN {
-                    raster.fill_rect(cx - 2, by_c - 3, 5, 2, fg)
-                    raster.fill_rect(cx - 3, by_c - 1, 7, 1, fg)
-                    raster.fill_rect(cx, by_c, 1, 4, fg)
-                } else if kind == plat.WIN_BTN_CLOSE {
-                    cr := pcore.sel_i(wc_n <= 1, 5, 3)
-                    raster.draw_vec_close(cx, by_c, cr, fg)
-                } else if kind == plat.WIN_BTN_MIN {
-                    raster.fill_rect(cx - 3, by_c, 7, 1, fg)
-                } else if kind == plat.WIN_BTN_MAX {
-                    if a.window_maximized {
-                        raster.fill_rect(cx - 1, by_c - 3, 5, 1, fg)
-                        raster.fill_rect(cx + 3, by_c - 3, 1, 5, fg)
-                        raster.fill_rect(cx - 4, by_c - 1, 5, 1, fg)
-                        raster.fill_rect(cx - 4, by_c + 3, 5, 1, fg)
-                        raster.fill_rect(cx - 4, by_c - 1, 1, 5, fg)
-                        raster.fill_rect(cx, by_c - 1, 1, 5, fg)
-                    } else {
-                        raster.draw_vec_plus(cx, by_c, 3, fg)
+                draw_shaded_quad_tile(raster, tx, ty, tw, th_i, 7, mask, fill)
+                if bh {
+                    cx := tx + tw / 2
+                    by_c := ty + th_i / 2
+                    if kind == plat.WIN_BTN_PIN {
+                        raster.fill_rect(cx - 2, by_c - 3, 5, 2, fg)
+                        raster.fill_rect(cx - 3, by_c - 1, 7, 1, fg)
+                        raster.fill_rect(cx, by_c, 1, 4, fg)
+                    } else if kind == plat.WIN_BTN_CLOSE {
+                        raster.draw_vec_close(cx, by_c, 3, fg)
+                    } else if kind == plat.WIN_BTN_MIN {
+                        raster.fill_rect(cx - 3, by_c, 7, 1, fg)
+                    } else if kind == plat.WIN_BTN_MAX {
+                        if a.window_maximized {
+                            raster.fill_rect(cx - 1, by_c - 3, 5, 1, fg)
+                            raster.fill_rect(cx + 3, by_c - 3, 1, 5, fg)
+                            raster.fill_rect(cx - 4, by_c - 1, 5, 1, fg)
+                            raster.fill_rect(cx - 4, by_c + 3, 5, 1, fg)
+                            raster.fill_rect(cx - 4, by_c - 1, 1, 5, fg)
+                            raster.fill_rect(cx, by_c - 1, 1, 5, fg)
+                        } else {
+                            raster.draw_vec_plus(cx, by_c, 3, fg)
+                        }
                     }
                 }
             }
+            raster.restore_circle_cutout(&wc_cbg, wc_x0 + 12, wc_y0 + 12, 8, 8, wc_x0 + 16, wc_y0 + 16, 3)
         }
         if a.cfg.chrome_style == pcore.CHROME_COMPACT {
             a.render_tab_strip(raster, fonts, 0, wc_left + 4, pcore.TITLEBAR_H, false, a.theme.elevated_bg, ws_alpha)

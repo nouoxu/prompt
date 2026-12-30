@@ -1,7 +1,7 @@
 # Universal installer manifest for xu setup (XUPACK02)
 name: Prompt
 id: org.xulang.prompt
-version: !ver 0.3.3
+version: !ver 0.3.4
 publisher: Xu Language Project
 description: Pure-Xu GPU Terminal Emulator, VT500 Engine & xush Shell
 homepage: https://prompt.xulang.org

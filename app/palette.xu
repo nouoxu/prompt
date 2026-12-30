@@ -333,12 +333,12 @@ pub fn render_command_palette(raster $&plat.SwRaster, fonts $&prend.FontContext,
     hdr_bg := pcore.sel_i(th.is_dark, th.surface_bg, pcore.blend_rgb(0x000000, th.elevated_bg, 10))
     raster.fill_rounded_top_rect_rgba(px + 1, py + 1, pw - 2, 32, 9, hdr_bg, 255)
     raster.fill_rect(px + 1, py + 33, pw - 2, 1, th.border_rgb)
-    cls_hov := rect_contains(app.hover_x, app.hover_y, px + 1, py + 1, 32, 32)
-    draw_modal_close_box(raster, th, px + 1, py + 1, 8, cls_hov)
-    _ := fonts.draw_ui_icon(raster, px + 40, py + 6, 18, 22, 13.0, ICON_TERMINAL_BOX, th.accent_rgb, 248)
+    cls_hov := rect_contains(app.hover_x, app.hover_y, px + 6, py + 6, 22, 22)
+    draw_modal_close_box(raster, th, px + 6, py + 6, 5, cls_hov)
+    _ := fonts.draw_ui_icon(raster, px + 36, py + 6, 18, 22, 13.0, ICON_TERMINAL_BOX, th.accent_rgb, 248)
     ttl := pi18n.tr(app.locale, "palette_title")
     ty_ttl := fonts.ui_box_text_y(py, 33, 12.0)
-    _ := fonts.draw_ui_text(raster, px + 62, ty_ttl, 12.0, th.fg_rgb, 255, true, &ttl, px + 60, py + 2, px + pw - 16, py + 31)
+    _ := fonts.draw_ui_text(raster, px + 58, ty_ttl, 12.0, th.fg_rgb, 255, true, &ttl, px + 56, py + 2, px + pw - 16, py + 31)
 
     items := filter_palette_actions(&app.cfg, &app.palette_query)
     cnt_s := str(items.len) + " items"
@@ -400,7 +400,7 @@ pub fn handle_palette_click(app $&PromptApp, mx int, my int) bool {
         app.needs_full_redraw = true
         << true
     }
-    if rect_contains(mx, my, px + 1, py + 1, 32, 32) {
+    if rect_contains(mx, my, px + 6, py + 6, 22, 22) {
         app.palette_open = false
         app.needs_full_redraw = true
         << true

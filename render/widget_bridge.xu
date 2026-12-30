@@ -298,24 +298,24 @@ pub fn patch_modal_close_box(s $&widgets.Screen, id int, th &pcore.TermTheme) {
 }
 
 pub fn patch_modal_close_dot(s $&widgets.Screen, id int, th &pcore.TermTheme) {
-    idle_bg := pcore.sel_i(th.is_dark, 0x71717A, 0xA1A1AA)
-    idle_gly := pcore.sel_i(th.is_dark, 0x18181B, 0x27272A)
+    _ := th
     $p := widgets.control_style_patch()
     p.fields = widgets.STYLE_PATCH_NORMAL | widgets.STYLE_PATCH_HOVERED | widgets.STYLE_PATCH_PRESSED |
                widgets.STYLE_PATCH_FOREGROUND | widgets.STYLE_PATCH_BORDER | widgets.STYLE_PATCH_BORDER_WIDTH |
                widgets.STYLE_PATCH_RADIUS | widgets.STYLE_PATCH_PADDING | widgets.STYLE_PATCH_MIN_SIZE |
                widgets.STYLE_PATCH_ICON | widgets.STYLE_PATCH_ALIGN
-    p.normal = rgb_to_draw(idle_bg)
-    p.hovered = draw.rgb(255, 95, 87)
-    p.pressed = draw.rgb(224, 68, 62)
-    p.foreground = rgb_to_draw(idle_gly)
-    p.border = draw.rgb(224, 68, 62)
+    clr := draw.rgba(0, 0, 0, 0)
+    p.normal = clr
+    p.hovered = clr
+    p.pressed = clr
+    p.foreground = clr
+    p.border = clr
     p.border_width = 0.0
-    p.radius = 8.0
+    p.radius = 5.0
     p.padding = layout.Insets{left: 0.0, top: 0.0, right: 0.0, bottom: 0.0}
-    p.min_width = 32.0
-    p.min_height = 32.0
-    p.icon_size = 13.0
+    p.min_width = 22.0
+    p.min_height = 22.0
+    p.icon_size = 11.0
     p.icon_placement = widgets.ICON_LEADING
     p.align_x = 0.5
     p.align_y = 0.5

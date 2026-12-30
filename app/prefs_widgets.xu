@@ -427,16 +427,16 @@ fn prefs_build_chrome(s $&widgets.Screen, h $&PrefsWidgetHost, app &PromptApp, p
 
     h.btn_close = w_vbtn(s, draw.ICON_CLOSE, "")
     prend.patch_modal_close_dot(s, h.btn_close, th)
-    w_place(s, h.btn_close, 0, 6.0, 6.0, 32.0, 32.0)
+    w_place(s, h.btn_close, 0, 11.0, 11.0, 22.0, 22.0)
 
     h.ic_hdr = w_icon(s, draw.ICON_SETTINGS, 16.0)
     s.set_icon_color(h.ic_hdr, prend.rgb_to_draw(th.accent_rgb)) >>> (e) {
         _ := e.msg()
         <<
     }
-    w_place(s, h.ic_hdr, 0, 48.0, 13.0, 18.0, 18.0)
+    w_place(s, h.ic_hdr, 0, 42.0, 13.0, 18.0, 18.0)
 
-    h.lbl_title = w_label(s, 0, pi18n.tr(loc, "prefs_title"), 14.0, false, 600, th.fg_rgb, 0.0, 72.0, 9.0, 420.0, 26.0)
+    h.lbl_title = w_label(s, 0, pi18n.tr(loc, "prefs_title"), 14.0, false, 600, th.fg_rgb, 0.0, 66.0, 9.0, 420.0, 26.0)
 
     tab_opts := [
         pi18n.tr(loc, "tab_general"),

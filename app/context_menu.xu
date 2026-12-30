@@ -212,12 +212,12 @@ pub fn render_paste_confirm_dialog(raster $&plat.SwRaster, fonts $&prend.FontCon
     raster.draw_round_border(dx, dy, dw, dh, 10, pcore.blend_rgb(warn_c, th.border_rgb, 140))
     raster.fill_rounded_top_rect_rgba(dx + 1, dy + 1, dw - 2, 33, 9, hdr_bg, 255)
     raster.fill_rect(dx + 1, dy + 33, dw - 2, 1, th.border_rgb)
-    cls_hov := rect_contains(app.hover_x, app.hover_y, dx + 1, dy + 1, 32, 32)
-    draw_modal_close_box(raster, th, dx + 1, dy + 1, 8, cls_hov)
-    _ := fonts.draw_ui_icon(raster, dx + 40, dy + 6, 18, 22, 13.5, ICON_ALERT_TRIANGLE, warn_c, 250)
+    cls_hov := rect_contains(app.hover_x, app.hover_y, dx + 6, dy + 6, 22, 22)
+    draw_modal_close_box(raster, th, dx + 6, dy + 6, 5, cls_hov)
+    _ := fonts.draw_ui_icon(raster, dx + 36, dy + 6, 18, 22, 13.5, ICON_ALERT_TRIANGLE, warn_c, 250)
     ttl := pi18n.tr(loc, "paste_dlg_title")
     ty_t := fonts.ui_box_text_y(dy, 34, 12.0)
-    _ := fonts.draw_ui_text(raster, dx + 62, ty_t, 12.0, warn_c, 255, true, &ttl, dx + 60, dy + 2, dx + dw - 16, dy + 32)
+    _ := fonts.draw_ui_text(raster, dx + 58, ty_t, 12.0, warn_c, 255, true, &ttl, dx + 56, dy + 2, dx + dw - 16, dy + 32)
 
     msg := str(app.paste_dlg_lines) + " " + pi18n.tr(loc, "paste_dlg_lines")
     _ := fonts.draw_ui_text(raster, dx + 16, dy + 44, 12.0, th.fg_rgb, 255, false, &msg, dx + 12, dy + 40, dx + dw - 12, dy + 64)
@@ -263,7 +263,7 @@ pub fn handle_paste_dialog_click(app $&PromptApp, px int, py int) bool {
         app.needs_full_redraw = true
         << true
     }
-    if rect_contains(px, py, dx + 1, dy + 1, 32, 32) {
+    if rect_contains(px, py, dx + 6, dy + 6, 22, 22) {
         app.paste_dlg_open = false
         app.needs_full_redraw = true
         << true
