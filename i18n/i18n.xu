@@ -131,7 +131,12 @@ pub fn tr(loc int, key string) string {
     if key == "tb_paste" { << tr3(loc, "剪贴", "貼付", "Paste") }
     if key == "tb_actions" { << tr3(loc, "快捷", "操作", "Actions") }
     if key == "tip_palette" { << tr3(loc, "命令面板", "コマンドパレット", "Command Palette") }
-    if key == "tip_pin" { << tr3(loc, "窗口置顶", "最前面に固定", "Always on Top") }
+    if key == "tip_pin" { << tr3(loc, "窗口固顶", "最前面に固定", "Keep on Top") }
+    if key == "tip_unpin" { << tr3(loc, "取消固顶", "手前固定を解除", "Unpin") }
+    if key == "tip_win_close" { << tr3(loc, "关闭", "閉じる", "Close") }
+    if key == "tip_win_min" { << tr3(loc, "最小化", "最小化", "Minimize") }
+    if key == "tip_win_max" { << tr3(loc, "最大化", "最大化", "Maximize") }
+    if key == "tip_win_restore" { << tr3(loc, "还原", "元に戻す", "Restore") }
     if key == "tip_snap" { << tr3(loc, "窗口吸附与分屏 · Shift 顶部下拉", "ウィンドウ吸着 · Shift 上部ドロワー", "Window Snap · Shift: Top Visor") }
     if key == "tip_split" { << tr3(loc, "分屏 · Shift/右键 水平", "分割 · Shift/右クリック 水平", "Split · Shift/Right: Horiz") }
     if key == "tip_split_v" { << tr3(loc, "垂直分屏", "左右分割", "Split Vertically") }

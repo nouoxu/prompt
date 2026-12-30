@@ -51,6 +51,16 @@ pub fn host_native_configure_window(w_px int, h_px int) {
     _ := h_px
 }
 
+pub fn host_native_is_maximized_override(out_max $&bool) bool {
+    *out_max = false
+    << false
+}
+
+pub fn host_native_toggle_maximize_override(out_max $&bool) bool {
+    *out_max = false
+    << false
+}
+
 pub fn host_native_begin_window_drag() {}
 
 pub fn host_native_sync_window_opacity(opaque bool) {

@@ -527,6 +527,107 @@ pub fn (r $&SwRaster) draw_vec_pin(cx int, cy int, active bool, rgb int) {
     r.put_pixel_blend(cx + 1, cy + 3, rgb, 110)
 }
 
+pub struct AppLogoImage {
+    pub width int
+    pub height int
+    pub rgba []u8
+}
+
+pub fn app_logo_empty() AppLogoImage {
+    << AppLogoImage{width: 0, height: 0, rgba: []u8{}}
+}
+
+pub fn (r $&SwRaster) blit_rgba_corner(rgba &[]u8, sw int, sh int, dx int, dy int, dw int, dh int, br_r int, dim_alpha int) {
+    if sw <= 0 || sh <= 0 || dw <= 0 || dh <= 0 || rgba.len < sw * sh * 4 || dim_alpha <= 0 { << }
+    base := r.pix_ptr() as usize
+    if base == usize(0) { << }
+    r.mark_dirty_rows(dy, dy + dh)
+    da_lim := pcore.clamp_i(dim_alpha, 0, 255)
+    r2_lim := (br_r * 8) * (br_r * 8)
+    for ly in 0:dh {
+        py := dy + ly
+        if py >= 0 && py < r.height {
+            sy0 := (ly * sh) / dh
+            $sy1 := ((ly + 1) * sh) / dh
+            if sy1 <= sy0 { sy1 = pcore.min_i(sh, sy0 + 1) }
+            for lx in 0:dw {
+                px := dx + lx
+                if px >= 0 && px < r.width {
+                    $cov16 := 16
+                    if br_r > 0 {
+                        $cdx := -1
+                        $cdy := -1
+                        if lx < br_r && ly < br_r {
+                            cdx = br_r - 1 - lx
+                            cdy = br_r - 1 - ly
+                        } else if lx >= dw - br_r && ly < br_r {
+                            cdx = lx - (dw - br_r)
+                            cdy = br_r - 1 - ly
+                        } else if lx < br_r && ly >= dh - br_r {
+                            cdx = br_r - 1 - lx
+                            cdy = ly - (dh - br_r)
+                        } else if lx >= dw - br_r && ly >= dh - br_r {
+                            cdx = lx - (dw - br_r)
+                            cdy = ly - (dh - br_r)
+                        }
+                        if cdx >= 0 {
+                            $hits := 0
+                            for sub_y in 0:4 {
+                                sdy := cdy * 8 + sub_y * 2 + 1
+                                sdy2 := sdy * sdy
+                                for sub_x in 0:4 {
+                                    sdx := cdx * 8 + sub_x * 2 + 1
+                                    if sdx * sdx + sdy2 <= r2_lim { hits += 1 }
+                                }
+                            }
+                            cov16 = hits
+                        }
+                    }
+                    if cov16 > 0 {
+                        sx0 := (lx * sw) / dw
+                        $sx1 := ((lx + 1) * sw) / dw
+                        if sx1 <= sx0 { sx1 = pcore.min_i(sw, sx0 + 1) }
+                        $sr_sum := 0
+                        $sg_sum := 0
+                        $sb_sum := 0
+                        $sa_sum := 0
+                        $cnt := 0
+                        $sy := sy0
+                        while sy < sy1 {
+                            $sx := sx0
+                            while sx < sx1 {
+                                off := (sy * sw + sx) * 4
+                                pr := int(rgba[off])
+                                pg := int(rgba[off + 1])
+                                pb := int(rgba[off + 2])
+                                pa := int(rgba[off + 3])
+                                sr_sum += pr * pa
+                                sg_sum += pg * pa
+                                sb_sum += pb * pa
+                                sa_sum += pa
+                                cnt += 1
+                                sx += 1
+                            }
+                            sy += 1
+                        }
+                        if sa_sum > 0 && cnt > 0 {
+                            ar := sr_sum / sa_sum
+                            ag := sg_sum / sa_sum
+                            ab := sb_sum / sa_sum
+                            aa := sa_sum / cnt
+                            eff_a := (((aa * da_lim) / 255) * cov16 + 8) / 16
+                            if eff_a > 0 {
+                                rgb := (pcore.clamp_i(ar, 0, 255) << 16) | (pcore.clamp_i(ag, 0, 255) << 8) | pcore.clamp_i(ab, 0, 255)
+                                r.put_pixel_blend(px, py, rgb, eff_a)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
 pub fn (r $&SwRaster) present_rows_native(y0 int, y1 int) {
     cy0 := pcore.clamp_i(y0, 0, r.height)
     cy1 := pcore.clamp_i(y1, 0, r.height)

@@ -476,11 +476,11 @@ fn test_phase5_workspace_ux_palette_and_selection(s $&TestSuite) {
     s.check(cr_opt.candidates.len == 1 && cr_opt.candidates[0] == "option-meta", "comp completed `ui opt` -> option-meta from canonical registry")
     s.check(cr_thm.candidates.len == 1 && cr_thm.candidates[0] == "tokyo-night", "comp completed `ui theme tok` -> tokyo-night")
     s.check(cr_tb.candidates.len == 1 && cr_tb.candidates[0] == "toolbelt", "comp completed `ui tool` -> toolbelt")
-    $tb_hits_ok := papp.TITLEBAR_BTN_COUNT == 7
+    $tb_hits_ok := papp.TITLEBAR_BTN_COUNT == 6
     for bi in 0:papp.TITLEBAR_BTN_COUNT {
         if papp.titlebar_button_index_at(1120, papp.titlebar_button_x(1120, bi) + 10, 14) != bi { tb_hits_ok = false }
     }
-    s.check(tb_hits_ok, "titlebar_button_index_at matched all 7 distinct icon button positions")
+    s.check(tb_hits_ok, "titlebar_button_index_at matched all 6 distinct icon button positions")
 
     // Command Palette top-right close icon button & Paste Dialog top-right close icon button
     app.palette_open = true
@@ -492,7 +492,9 @@ fn test_phase5_workspace_ux_palette_and_selection(s $&TestSuite) {
     $pal_h := 0
     papp.palette_modal_bounds(app.width, app.height, $&pal_x, $&pal_y, $&pal_w, $&pal_h)
     _ := app.handle_pointer_down(pal_x + pal_w - 18, pal_y + 14)
-    s.check(!app.palette_open, "Command Palette close icon button dismissed palette")
+    s.check(app.palette_open, "old top-right coordinate does not dismiss Command Palette")
+    _ := app.handle_pointer_down(pal_x + 19, pal_y + 16)
+    s.check(!app.palette_open, "Command Palette top-left rounded-square Close box dismissed palette")
 
     app.request_paste_text(&"lineA\nlineB")
     $pd_x := 0
@@ -501,7 +503,9 @@ fn test_phase5_workspace_ux_palette_and_selection(s $&TestSuite) {
     $pd_h := 0
     papp.paste_dialog_bounds(app.width, app.height, $&pd_x, $&pd_y, $&pd_w, $&pd_h)
     _ := app.handle_pointer_down(pd_x + pd_w - 18, pd_y + 14)
-    s.check(!app.paste_dlg_open, "Paste Confirmation dialog close icon button dismissed dialog")
+    s.check(app.paste_dlg_open, "old top-right coordinate does not dismiss Paste Confirmation dialog")
+    _ := app.handle_pointer_down(pd_x + 19, pd_y + 17)
+    s.check(!app.paste_dlg_open, "Paste Confirmation dialog top-left rounded-square Close box dismissed dialog")
 
     // Search Bar Aa Case-Sensitive toggle button
     app.search_open = true
@@ -536,9 +540,9 @@ fn test_phase5_workspace_ux_palette_and_selection(s $&TestSuite) {
         <<
     }
 
-    // Toolbelt toggle via titlebar button 5, Marks/Paste/Actions tabs, Equalize, Swap, Read-Only, Duplicate, Export
-    _ := app.handle_pointer_down(papp.titlebar_button_x(app.width, 5) + 12, 14)
-    s.check(app.is_toolbelt_visible(), "titlebar button 5 toggled docked Toolbelt sidebar")
+    // Toolbelt toggle via titlebar button 4 (after removing top-right Pin), Marks/Paste/Actions tabs, Equalize, Swap, Read-Only, Duplicate, Export
+    _ := app.handle_pointer_down(papp.titlebar_button_x(app.width, 4) + 12, 14)
+    s.check(app.is_toolbelt_visible(), "titlebar button 4 toggled docked Toolbelt sidebar")
     app.render($&raster, $&fonts)
     $t_x := 0
     $t_y := 0

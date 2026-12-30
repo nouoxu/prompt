@@ -121,7 +121,7 @@ def copy_assets(dest_assets: Path) -> None:
         shutil.rmtree(dest_assets)
     dest_assets.mkdir(parents=True, exist_ok=True)
     src_assets = ROOT / "assets"
-    for item in ("font.ttf", "mono.ttf", "cjk.ttf", "icons.ttf", "FONT_LICENSE.txt"):
+    for item in ("font.ttf", "mono.ttf", "cjk.ttf", "icons.ttf", "logo.png", "FONT_LICENSE.txt"):
         p = src_assets / item
         if p.is_file():
             shutil.copy2(p, dest_assets / item)

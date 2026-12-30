@@ -521,11 +521,19 @@ fn test_window_pin_and_snap(s $&TestSuite) {
     s.check(app.cfg.window_snap == pcore.SNAP_NONE && app.pending_snap_mode == pcore.SNAP_NONE, "ui snap top toggled back to SNAP_NONE")
     s.check(!app.cfg.always_on_top, "ui pin toggle turned always_on_top off")
 
-    // Titlebar Pin (bi=0) & Magnet popover (bi=1)
+    // Top-left 2x2 centered Pin button (27, 27) & right-side Magnet popover (bi=0)
+    app.win_ctrl_policy = plat.win_ctrl_policy_default()
+    s.check(
+        plat.win_ctrl_hit_btn(&app.win_ctrl_policy, 0, 0, 11, 11) == plat.WIN_BTN_CLOSE &&
+        plat.win_ctrl_hit_btn(&app.win_ctrl_policy, 0, 0, 27, 11) == plat.WIN_BTN_MAX &&
+        plat.win_ctrl_hit_btn(&app.win_ctrl_policy, 0, 0, 11, 27) == plat.WIN_BTN_MIN &&
+        plat.win_ctrl_hit_btn(&app.win_ctrl_policy, 0, 0, 27, 27) == plat.WIN_BTN_PIN,
+        "Prompt 2x2 corners map TL=close, TR=max, BL=min, BR=pin"
+    )
+    _ := app.handle_pointer_down(27, 27)
+    s.check(app.cfg.always_on_top, "top-left 2x2 Pin button toggled always_on_top on")
     _ := app.handle_pointer_down(papp.titlebar_button_x(app.width, 0) + 12, 14)
-    s.check(app.cfg.always_on_top, "titlebar Pin button toggled always_on_top on")
-    _ := app.handle_pointer_down(papp.titlebar_button_x(app.width, 1) + 12, 14)
-    s.check(app.snap_menu_open, "titlebar Magnet button opened snap popover")
+    s.check(app.snap_menu_open, "titlebar Magnet button (bi=0) opened snap popover")
     app.render($&raster, $&fonts)
     $spx := 0
     $spy := 0
@@ -536,7 +544,7 @@ fn test_window_pin_and_snap(s $&TestSuite) {
     _ := app.handle_pointer_down(spx + 60, spy + 61)
     s.check(!app.snap_menu_open && app.cfg.window_snap == pcore.SNAP_TOP, "snap popover Top Visor button applied SNAP_TOP and dismissed popover")
 
-    // Preferences Appearance tab #ui/widgets Pin switch & Opacity slider drag
+    // Preferences Appearance tab Opacity slider drag
     app.prefs_open = true
     app.prefs_tab = 1
     app.render($&raster, $&fonts)
@@ -545,14 +553,22 @@ fn test_window_pin_and_snap(s $&TestSuite) {
     $prw := 0
     $prh := 0
     papp.prefs_panel_bounds(app.width, app.height, $&prx, $&pry, $&prw, $&prh)
-    _ := app.handle_pointer_down(prx + 150, pry + 165) // sw_pin switch
-    s.check(!app.cfg.always_on_top, "Preferences Appearance Pin switch toggled always_on_top off")
     _ := app.handle_pointer_down_ex(prx + 290, pry + 209, 1, 0, 8, 18) // grab opacity slider
     _ := app.handle_pointer_move(prx + 190, pry + 209, 1, 0, 8, 18) // drag left
     _ := app.handle_pointer_up(prx + 190, pry + 209, 1, 0, 8, 18)
     s.check(app.cfg.background_opacity_pct < 90 && app.cfg.background_opacity_pct >= 10, "Preferences Appearance Opacity slider dragged opacity below 90%")
     app.cfg.background_opacity_pct = 100
     app.prefs_open = false
+
+    // Top-left 2x2 Pin button toggles off & system policy omits optional min/max/pin buttons cleanly
+    _ := app.handle_pointer_down(27, 27)
+    s.check(!app.cfg.always_on_top, "top-left 2x2 Pin button toggled always_on_top off")
+    app.win_ctrl_policy = plat.WindowControlPolicy{show_min: false, show_max: false, show_pin: false}
+    app.want_window_minimize = false
+    app.want_window_maximize = false
+    _ := app.handle_pointer_down(42, 19)
+    s.check(!app.want_window_minimize && !app.want_window_maximize && !app.cfg.always_on_top && plat.win_ctrl_left_inset(&app.win_ctrl_policy) == 47 && plat.win_ctrl_hit_btn(&app.win_ctrl_policy, 0, 0, 19, 19) == plat.WIN_BTN_CLOSE, "close-only policy fills centered 32x32 square and keeps left inset 47")
+    app.win_ctrl_policy = plat.win_ctrl_policy_default()
 
     // Command Palette actions & keyboard shortcuts
     p_pin := "toggle_pin"

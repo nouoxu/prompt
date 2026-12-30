@@ -36,6 +36,10 @@ pub struct PromptApp {
     pub hover_y int
     pub want_window_minimize bool
     pub want_window_maximize bool
+    pub window_maximized bool
+    pub win_ctrl_policy plat.WindowControlPolicy
+    pub logo_img plat.AppLogoImage
+    pub window_focused bool
     pub prefs_open bool
     pub prefs_tab int
     pub prefs_prof_sel int
@@ -130,6 +134,10 @@ pub fn app_new(w int, h int, cfg pcore.PromptConfig, initial_cwd string) PromptA
         hover_y: -1,
         want_window_minimize: false,
         want_window_maximize: false,
+        window_maximized: false,
+        win_ctrl_policy: plat.platform_win_ctrl_policy(),
+        logo_img: plat.platform_load_logo_image(),
+        window_focused: true,
         prefs_open: false,
         prefs_tab: 0,
         prefs_prof_sel: 0,

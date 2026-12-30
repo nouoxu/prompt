@@ -10,7 +10,7 @@ prend #prompt/render
 #ui/widgets
 
 pub const SNAP_W = 264
-pub const SNAP_H = 240
+pub const SNAP_H = 208
 
 pub struct SnapWidgetHost {
     pub built bool
@@ -19,7 +19,6 @@ pub struct SnapWidgetHost {
     pub screen widgets.Screen
     pub cache prend.WidgetRasterCache
     pub btn_tiles []int
-    pub sw_pin int
     pub sw_mag int
 }
 
@@ -28,12 +27,12 @@ pub fn snap_widget_host_empty() SnapWidgetHost {
         built: false, locale: -1, theme_sig: "",
         screen: make_hostless_screen(16.0, 16.0),
         cache: prend.widget_raster_cache_new(),
-        btn_tiles: []int{}, sw_pin: 0, sw_mag: 0
+        btn_tiles: []int{}, sw_mag: 0
     }
 }
 
 pub fn snap_popover_bounds(win_w int, out_x $&int, out_y $&int, out_w $&int, out_h $&int) {
-    anchor_x := titlebar_button_x(win_w, 1) - 116
+    anchor_x := titlebar_button_x(win_w, 0) - 116
     *out_w = SNAP_W
     *out_h = SNAP_H
     *out_x = pcore.clamp_i(anchor_x, 8, pcore.max_i(8, win_w - SNAP_W - 8))
@@ -107,10 +106,8 @@ fn snap_ensure_built(app $&PromptApp) {
         prend.patch_hairline_divider($&s, dv2, th)
         w_place($&s, dv2, 0, 12.0, 158.0, f64(SNAP_W - 24), 2.0)
 
-        sw_pin := w_switch($&s, pi18n.tr3(loc, "窗口置顶 (Always on Top)", "最前面に固定", "Always on Top"), app.cfg.always_on_top)
-        w_place($&s, sw_pin, 0, 14.0, 168.0, f64(SNAP_W - 28), 28.0)
         sw_mag := w_switch($&s, pi18n.tr3(loc, "边缘磁吸对齐 (20px)", "画面端マグネット (20px)", "Magnetic Snap (20px)"), app.cfg.magnetic_snap)
-        w_place($&s, sw_mag, 0, 14.0, 202.0, f64(SNAP_W - 28), 28.0)
+        w_place($&s, sw_mag, 0, 14.0, 168.0, f64(SNAP_W - 28), 28.0)
 
         $h := snap_widget_host_empty()
         h.built = true
@@ -118,7 +115,6 @@ fn snap_ensure_built(app $&PromptApp) {
         h.theme_sig = tsig
         h.screen = s
         h.btn_tiles = t_ids
-        h.sw_pin = sw_pin
         h.sw_mag = sw_mag
         h.cache.invalidate()
         app.snap_ui = h
@@ -140,7 +136,6 @@ fn snap_sync_values(app $&PromptApp) {
         lbl4 := pcore.sel_s(cur != pcore.SNAP_NONE, pi18n.tr3(loc, "还原浮动", "復元", "Restore"), pi18n.tr3(loc, "居中显示", "中央配置", "Center"))
         w_set_text(s, app.snap_ui.btn_tiles[4], lbl4)
     }
-    w_set_toggle(s, app.snap_ui.sw_pin, app.cfg.always_on_top)
     w_set_toggle(s, app.snap_ui.sw_mag, app.cfg.magnetic_snap)
 }
 
@@ -167,10 +162,6 @@ fn snap_handle_action(app $&PromptApp, act &widgets.Action) {
             app.request_window_snap(mode)
             <<
         }
-    }
-    if id == app.snap_ui.sw_pin && kind == widgets.ACTION_CHANGE {
-        app.set_always_on_top(act.value > 0.5)
-        <<
     }
     if id == app.snap_ui.sw_mag && kind == widgets.ACTION_CHANGE {
         app.cfg.magnetic_snap = act.value > 0.5

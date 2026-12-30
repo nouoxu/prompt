@@ -287,6 +287,41 @@ pub fn patch_icon_ghost_btn(s $&widgets.Screen, id int, th &pcore.TermTheme) {
     try_patch(s, id, &p)
 }
 
+pub fn patch_modal_close_box(s $&widgets.Screen, id int, th &pcore.TermTheme) {
+    $p := widgets.control_style_patch()
+    p.fields = widgets.STYLE_PATCH_NORMAL | widgets.STYLE_PATCH_BORDER | widgets.STYLE_PATCH_BORDER_WIDTH | widgets.STYLE_PATCH_RADIUS
+    p.normal = rgb_to_draw(th.elevated_bg)
+    p.border = rgb_to_draw(th.border_rgb)
+    p.border_width = 1.0
+    p.radius = 6.0
+    try_patch(s, id, &p)
+}
+
+pub fn patch_modal_close_dot(s $&widgets.Screen, id int, th &pcore.TermTheme) {
+    idle_bg := pcore.sel_i(th.is_dark, 0x71717A, 0xA1A1AA)
+    idle_gly := pcore.sel_i(th.is_dark, 0x18181B, 0x27272A)
+    $p := widgets.control_style_patch()
+    p.fields = widgets.STYLE_PATCH_NORMAL | widgets.STYLE_PATCH_HOVERED | widgets.STYLE_PATCH_PRESSED |
+               widgets.STYLE_PATCH_FOREGROUND | widgets.STYLE_PATCH_BORDER | widgets.STYLE_PATCH_BORDER_WIDTH |
+               widgets.STYLE_PATCH_RADIUS | widgets.STYLE_PATCH_PADDING | widgets.STYLE_PATCH_MIN_SIZE |
+               widgets.STYLE_PATCH_ICON | widgets.STYLE_PATCH_ALIGN
+    p.normal = rgb_to_draw(idle_bg)
+    p.hovered = draw.rgb(255, 95, 87)
+    p.pressed = draw.rgb(224, 68, 62)
+    p.foreground = rgb_to_draw(idle_gly)
+    p.border = draw.rgb(224, 68, 62)
+    p.border_width = 0.0
+    p.radius = 8.0
+    p.padding = layout.Insets{left: 0.0, top: 0.0, right: 0.0, bottom: 0.0}
+    p.min_width = 32.0
+    p.min_height = 32.0
+    p.icon_size = 13.0
+    p.icon_placement = widgets.ICON_LEADING
+    p.align_x = 0.5
+    p.align_y = 0.5
+    try_patch(s, id, &p)
+}
+
 pub fn patch_label_style(s $&widgets.Screen, id int, weight int, rgb int, align_x f64) {
     $p := widgets.control_style_patch()
     p.fields = widgets.STYLE_PATCH_FONT_WEIGHT | widgets.STYLE_PATCH_FOREGROUND | widgets.STYLE_PATCH_ALIGN

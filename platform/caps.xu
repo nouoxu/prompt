@@ -8,6 +8,18 @@ pub const PLAT_LINUX = 1
 pub const PLAT_WINDOWS = 2
 pub const PLAT_XUOS = 6
 
+pub const WIN_BTN_CLOSE = 0
+pub const WIN_BTN_MIN = 1
+pub const WIN_BTN_MAX = 2
+pub const WIN_BTN_PIN = 3
+pub const WIN_CTRL_MARGIN = 3
+
+pub struct WindowControlPolicy {
+    pub show_min bool
+    pub show_max bool
+    pub show_pin bool
+}
+
 pub struct PlatformCaps {
     pub os_id int
     pub os_name string
@@ -38,8 +50,162 @@ pub fn platform_is_hosted() bool {
 }
 
 pub fn platform_has_left_controls() bool {
+    << true
+}
+
+pub fn win_ctrl_policy_default() WindowControlPolicy {
+    << WindowControlPolicy{show_min: true, show_max: true, show_pin: true}
+}
+
+fn wc_trim_ascii(raw &string) string {
+    $a := 0
+    $b := raw.len
+    while a < b {
+        c := (*raw)[a] & 255
+        if c == 32 || c == 9 || c == 10 || c == 13 { a += 1 } else { <- }
+    }
+    while b > a {
+        c := (*raw)[b - 1] & 255
+        if c == 32 || c == 9 || c == 10 || c == 13 { b -= 1 } else { <- }
+    }
+    << (*raw)[a:b]
+}
+
+fn parse_wc_bool_val(raw &string, fallback bool) bool {
+    tr := wc_trim_ascii(raw)
+    v := pcore.to_lower_ascii(&tr)
+    if v.len == 0 { << fallback }
+    if v == "0" || v == "false" || v == "off" || v == "no" { << false }
+    if v == "1" || v == "true" || v == "on" || v == "yes" { << true }
+    << fallback
+}
+
+fn parse_wc_conf_file(path &string, pol $&WindowControlPolicy) {
+    raw := try_read(*path + "", "")
+    if raw.len == 0 { << }
+    $pos := 0
+    while pos < raw.len {
+        $nl := pcore.index_of_byte(&raw, 10, pos)
+        if nl < 0 { nl = raw.len }
+        line_raw := raw[pos:nl]
+        line := wc_trim_ascii(&line_raw)
+        pos = nl + 1
+        if line.len == 0 || (line[0] & 255) == 35 { -> }
+        eq := pcore.index_of_byte(&line, 61, 0)
+        if eq <= 0 { -> }
+        ks := line[0:eq]
+        vs := line[eq + 1 : line.len]
+        kt := wc_trim_ascii(&ks)
+        k := pcore.to_lower_ascii(&kt)
+        v := wc_trim_ascii(&vs)
+        if k == "winctrl_min" { pol.show_min = parse_wc_bool_val(&v, pol.show_min) }
+        else if k == "winctrl_max" { pol.show_max = parse_wc_bool_val(&v, pol.show_max) }
+        else if k == "winctrl_pin" { pol.show_pin = parse_wc_bool_val(&v, pol.show_pin) }
+    }
+}
+
+pub fn platform_win_ctrl_policy() WindowControlPolicy {
+    $pol := win_ctrl_policy_default()
     os_id := xu_target_os()
-    << os_id == PLAT_MACOS || os_id == PLAT_XUOS
+    if os_id == PLAT_XUOS {
+        cp := "/tmp/desktop.conf"
+        parse_wc_conf_file(&cp, $&pol)
+    } else {
+        $conf := os.getenv("XU_SYSTEM_WIN_CTRL_CONF")
+        if conf.len == 0 {
+            if os_id == PLAT_WINDOWS {
+                ad := os.getenv("APPDATA")
+                if ad.len > 0 { conf = ad + "\\xu\\window_controls.conf" }
+            } else {
+                hm := os.getenv("HOME")
+                if hm.len > 0 { conf = hm + "/.config/xu/window_controls.conf" }
+            }
+        }
+        if conf.len > 0 { parse_wc_conf_file(&conf, $&pol) }
+    }
+    e_min := os.getenv("XU_WIN_CTRL_MIN")
+    if e_min.len > 0 { pol.show_min = parse_wc_bool_val(&e_min, pol.show_min) }
+    e_max := os.getenv("XU_WIN_CTRL_MAX")
+    if e_max.len > 0 { pol.show_max = parse_wc_bool_val(&e_max, pol.show_max) }
+    e_pin := os.getenv("XU_WIN_CTRL_PIN")
+    if e_pin.len > 0 { pol.show_pin = parse_wc_bool_val(&e_pin, pol.show_pin) }
+    << pol
+}
+
+pub fn win_ctrl_slots(p &WindowControlPolicy) []int {
+    $out := [WIN_BTN_CLOSE]
+    if p.show_max { out.push(WIN_BTN_MAX) }
+    if p.show_min { out.push(WIN_BTN_MIN) }
+    if p.show_pin { out.push(WIN_BTN_PIN) }
+    << out
+}
+
+pub fn win_ctrl_count(p &WindowControlPolicy) int {
+    $n := 1
+    if p.show_min { n += 1 }
+    if p.show_max { n += 1 }
+    if p.show_pin { n += 1 }
+    << n
+}
+
+pub fn win_ctrl_cols(p &WindowControlPolicy) int {
+    if win_ctrl_count(p) <= 1 { << 1 }
+    << 2
+}
+
+pub fn win_ctrl_slot_center(n int, si int, wx int, wy int, out_cx $&int, out_cy $&int) {
+    bx := wx + WIN_CTRL_MARGIN
+    by := wy + WIN_CTRL_MARGIN
+    if n <= 1 {
+        *out_cx = bx + 16
+        *out_cy = by + 16
+        <<
+    }
+    if n == 2 {
+        *out_cx = bx + 8 + si * 16
+        *out_cy = by + 16
+        <<
+    }
+    col := si % 2
+    row := si / 2
+    *out_cx = bx + 8 + col * 16
+    *out_cy = by + 8 + row * 16
+}
+
+pub fn win_ctrl_cluster_bounds(p &WindowControlPolicy, wx int, wy int, out_x0 $&int, out_y0 $&int, out_x1 $&int, out_y1 $&int) {
+    _ := p
+    *out_x0 = wx + WIN_CTRL_MARGIN
+    *out_y0 = wy + WIN_CTRL_MARGIN
+    *out_x1 = wx + WIN_CTRL_MARGIN + 31
+    *out_y1 = wy + WIN_CTRL_MARGIN + 31
+}
+
+pub fn win_ctrl_left_inset(p &WindowControlPolicy) int {
+    _ := p
+    << 47
+}
+
+pub fn win_ctrl_drag_excl_left(p &WindowControlPolicy) int {
+    _ := p
+    << 39
+}
+
+pub fn win_ctrl_nchittest_right(p &WindowControlPolicy) int {
+    _ := p
+    << 39
+}
+
+pub fn win_ctrl_hit_btn(p &WindowControlPolicy, wx int, wy int, mx int, my int) int {
+    bx := wx + WIN_CTRL_MARGIN
+    by := wy + WIN_CTRL_MARGIN
+    if mx < bx || mx >= bx + 32 || my < by || my >= by + 32 { << -1 }
+    slots := win_ctrl_slots(p)
+    n := slots.len
+    if n <= 1 { << slots[0] }
+    if n == 2 { << slots[pcore.sel_i(mx < bx + 16, 0, 1)] }
+    si := pcore.sel_i(my < by + 16, 0, 1) * 2 + pcore.sel_i(mx < bx + 16, 0, 1)
+    if si < n { << slots[si] }
+    << -1
 }
 
 pub fn platform_mod_label() string {
@@ -63,7 +229,7 @@ pub fn platform_caps() PlatformCaps {
         is_xuos: xuos,
         has_desktop_window: hosted,
         has_native_fb_ring: xuos,
-        has_left_window_controls: os_id == PLAT_MACOS || xuos,
+        has_left_window_controls: true,
         has_hidpi: hosted,
         has_clipboard: hosted,
         gpu_backend: platform_gpu_status()
@@ -100,20 +266,20 @@ pub fn platform_find_asset(name string) string {
     env_dir := os.getenv("PROMPT_ASSETS")
     if env_dir.len > 0 {
         ce := plat_join_path(&env_dir, &name)
-        if try_read(ce + "", "").len > 500 { << ce }
+        if try_read(ce + "", "").len > 64 { << ce }
     }
     args := os.args()
     if args.len > 0 && args[0].len > 0 {
         exe_dir := plat_path_parent(&args[0])
         if exe_dir.len > 0 {
             c1 := plat_join_path(&exe_dir, &("assets/" + name))
-            if try_read(c1 + "", "").len > 500 { << c1 }
+            if try_read(c1 + "", "").len > 64 { << c1 }
             up_dir := plat_path_parent(&exe_dir)
             if up_dir.len > 0 {
                 c_res := plat_join_path(&up_dir, &("Resources/assets/" + name))
-                if try_read(c_res + "", "").len > 500 { << c_res }
+                if try_read(c_res + "", "").len > 64 { << c_res }
                 c2 := plat_join_path(&up_dir, &("assets/" + name))
-                if try_read(c2 + "", "").len > 500 { << c2 }
+                if try_read(c2 + "", "").len > 64 { << c2 }
             }
         }
     }
@@ -123,7 +289,7 @@ pub fn platform_find_asset(name string) string {
         "/etc/" + name
     ]
     for i in 0:cands.len {
-        if try_read(cands[i] + "", "").len > 500 { << cands[i] + "" }
+        if try_read(cands[i] + "", "").len > 64 { << cands[i] + "" }
     }
     << "assets/" + name
 }

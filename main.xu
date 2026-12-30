@@ -488,8 +488,9 @@ fn main() {
                 if plat.host_desktop_window_size(&win, $&nw, $&nh) {
                     plat.set_fb_size(nw, nh)
                     plat.set_fb_dpr(plat.host_desktop_pixel_scale(&win))
+                    app.window_maximized = plat.host_desktop_is_maximized(&win)
                     app.layout(nw, nh, &fonts)
-                    if app.cfg.window_snap == pcore.SNAP_NONE && !win.is_snapped && (nw != app.cfg.window_width || nh != app.cfg.window_height) {
+                    if app.cfg.window_snap == pcore.SNAP_NONE && !win.is_snapped && !app.window_maximized && (nw != app.cfg.window_width || nh != app.cfg.window_height) {
                         app.cfg.window_width = nw
                         app.cfg.window_height = nh
                         app.mark_config_changed()
@@ -505,12 +506,13 @@ fn main() {
                     dirty = true
                 }
             } else if ek == 10 {
+                app.window_focused = ev != 0
+                app.needs_full_redraw = true
+                dirty = true
                 pi := app.active_pane_index()
                 if pi >= 0 {
                     fseq := app.panes[pi].term.encode_focus(ev != 0)
                     if fseq.len > 0 { _ := app.panes[pi].send_text(&fseq) }
-                    app.needs_full_redraw = true
-                    dirty = true
                 }
             }
         }
@@ -531,7 +533,15 @@ fn main() {
         }
         if app.want_window_maximize {
             app.want_window_maximize = false
-            _ := plat.host_desktop_toggle_maximize($&win)
+            app.window_maximized = plat.host_desktop_toggle_maximize($&win)
+            $nw := app.width
+            $nh := app.height
+            if plat.host_desktop_window_size(&win, $&nw, $&nh) {
+                plat.set_fb_size(nw, nh)
+                app.layout(nw, nh, &fonts)
+            }
+            app.needs_full_redraw = true
+            dirty = true
         }
         if app.want_sync_pin {
             app.want_sync_pin = false
@@ -541,6 +551,7 @@ fn main() {
             sm := app.pending_snap_mode
             app.pending_snap_mode = -1
             sr := plat.host_desktop_apply_snap($&win, sm, app.cfg.window_width, app.cfg.window_height)
+            app.window_maximized = plat.host_desktop_is_maximized(&win)
             app.layout(sr.w, sr.h, &fonts)
             app.needs_full_redraw = true
             dirty = true

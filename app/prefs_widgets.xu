@@ -61,7 +61,6 @@ pub struct PrefsWidgetHost {
     // Tab 1 (Appearance)
     pub seg_chrome int
     pub seg_tabbar int
-    pub sw_pin int
     pub sw_magnet int
     pub seg_snap int
     pub sl_opacity int
@@ -255,7 +254,7 @@ pub fn prefs_widget_host_empty() PrefsWidgetHost {
         seg_shell: 0, btn_respawn: 0, seg_locale: 0, seg_scrollbar: 0, sel_scrollback: 0, seg_osc52: 0, seg_opt_meta: 0,
         sw_blink: 0, sw_copy_sel: 0, sw_vbell: 0, sw_bold_bright: 0, sw_paste_confirm: 0, sw_paste_san: 0,
         sw_auto_close: 0, sw_timestamps: 0, sw_zle_hl: 0, sw_zle_sug: 0, sw_welcome: 0,
-        seg_chrome: 0, seg_tabbar: 0, sw_pin: 0, sw_magnet: 0, seg_snap: 0,
+        seg_chrome: 0, seg_tabbar: 0, sw_magnet: 0, seg_snap: 0,
         sl_opacity: 0, bdg_opacity: 0, sl_dim: 0, bdg_dim: 0,
         sel_font: 0, st_font_size: 0, btn_typo_reset: 0, st_line_h: 0, st_cell_w: 0, st_pad: 0,
         seg_cursor: 0, st_gap: 0, sw_gutter: 0, sw_statusbar: 0,
@@ -426,18 +425,18 @@ fn prefs_build_chrome(s $&widgets.Screen, h $&PrefsWidgetHost, app &PromptApp, p
     prend.patch_header_bar_flat_fill(s, hdr_fill, th)
     w_place(s, hdr_fill, 0, 1.0, 22.0, fw - 2.0, 21.0)
 
+    h.btn_close = w_vbtn(s, draw.ICON_CLOSE, "")
+    prend.patch_modal_close_dot(s, h.btn_close, th)
+    w_place(s, h.btn_close, 0, 6.0, 6.0, 32.0, 32.0)
+
     h.ic_hdr = w_icon(s, draw.ICON_SETTINGS, 16.0)
     s.set_icon_color(h.ic_hdr, prend.rgb_to_draw(th.accent_rgb)) >>> (e) {
         _ := e.msg()
         <<
     }
-    w_place(s, h.ic_hdr, 0, 18.0, 13.0, 18.0, 18.0)
+    w_place(s, h.ic_hdr, 0, 48.0, 13.0, 18.0, 18.0)
 
-    h.lbl_title = w_label(s, 0, pi18n.tr(loc, "prefs_title"), 14.0, false, 600, th.fg_rgb, 0.0, 42.0, 9.0, 420.0, 26.0)
-
-    h.btn_close = w_vbtn(s, draw.ICON_CLOSE, "")
-    prend.patch_icon_ghost_btn(s, h.btn_close, th)
-    w_place(s, h.btn_close, 0, fw - 40.0, 8.0, 28.0, 28.0)
+    h.lbl_title = w_label(s, 0, pi18n.tr(loc, "prefs_title"), 14.0, false, 600, th.fg_rgb, 0.0, 72.0, 9.0, 420.0, 26.0)
 
     tab_opts := [
         pi18n.tr(loc, "tab_general"),
@@ -588,11 +587,9 @@ fn prefs_build_tab1(s $&widgets.Screen, h $&PrefsWidgetHost, app &PromptApp, pw 
     h.seg_tabbar = w_segmented(s, &tb_opts, app.cfg.tab_bar_mode)
     w_place(s, h.seg_tabbar, g, 458.0, 106.0, 264.0, 30.0)
 
-    _ := w_label(s, g, pi18n.tr3(loc, "置顶与吸附", "固定と吸着", "Pin & Snap"), 12.0, true, 500, th.muted_rgb, 0.0, 36.0, 150.0, 82.0, 30.0)
-    h.sw_pin = w_switch(s, pi18n.tr3(loc, "置顶", "固定", "Pin"), app.cfg.always_on_top)
-    w_place(s, h.sw_pin, g, 120.0, 150.0, 104.0, 30.0)
+    _ := w_label(s, g, pi18n.tr3(loc, "窗口吸附", "スナップ", "Window Snap"), 12.0, true, 500, th.muted_rgb, 0.0, 36.0, 150.0, 82.0, 30.0)
     h.sw_magnet = w_switch(s, pi18n.tr3(loc, "磁吸", "磁石", "Magnet"), app.cfg.magnetic_snap)
-    w_place(s, h.sw_magnet, g, 232.0, 150.0, 108.0, 30.0)
+    w_place(s, h.sw_magnet, g, 120.0, 150.0, 120.0, 30.0)
 
     snap_opts := [pi18n.tr3(loc, "浮动", "復元", "Float"), pi18n.tr3(loc, "顶部", "上部", "Top"), pi18n.tr3(loc, "底部", "下部", "Bot"), pi18n.tr3(loc, "左半", "左", "Left"), pi18n.tr3(loc, "右半", "右", "Right")]
     h.seg_snap = w_segmented(s, &snap_opts, prefs_snap_to_seg(app.cfg.window_snap))
@@ -748,7 +745,6 @@ pub fn prefs_sync_values(app $&PromptApp) {
     } else if tab == 1 {
         w_set_sel(s, app.prefs_ui.seg_chrome, app.cfg.chrome_style)
         w_set_sel(s, app.prefs_ui.seg_tabbar, app.cfg.tab_bar_mode)
-        w_set_toggle(s, app.prefs_ui.sw_pin, app.cfg.always_on_top)
         w_set_toggle(s, app.prefs_ui.sw_magnet, app.cfg.magnetic_snap)
         w_set_sel(s, app.prefs_ui.seg_snap, snap_idx)
         w_set_num(s, app.prefs_ui.sl_opacity, f64(app.cfg.background_opacity_pct))

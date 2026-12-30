@@ -91,6 +91,11 @@ pub fn host_desktop_set_title(h $&HostDesktopWindow, title &string) {
 
 pub fn host_desktop_minimize(h $&HostDesktopWindow) { _ := h }
 
+pub fn host_desktop_is_maximized(h &HostDesktopWindow) bool {
+    _ := h
+    << false
+}
+
 pub fn host_desktop_toggle_maximize(h $&HostDesktopWindow) bool {
     _ := h
     << false
@@ -180,4 +185,8 @@ pub fn host_desktop_apply_snap(h $&HostDesktopWindow, mode int, pref_w int, pref
     _ := h
     _ := mode
     << pcore.WindowRect{x: 0, y: 0, w: pref_w, h: pref_h}
+}
+
+pub fn platform_load_logo_image() AppLogoImage {
+    << app_logo_empty()
 }

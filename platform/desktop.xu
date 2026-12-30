@@ -214,7 +214,7 @@ pub fn host_desktop_begin_window_drag(h $&HostDesktopWindow) {
 }
 
 pub fn host_desktop_has_native_traffic_lights() bool {
-    << xu_target_os() == PLAT_MACOS
+    << false
 }
 
 fn hd_win_set_min_size(w &window.Window, mw int, mh int) {
@@ -329,9 +329,7 @@ pub fn host_desktop_open(h $&HostDesktopWindow, title &string, w int, h_px int) 
     hd_win_set_hit_test(&win, &ht)
     hd_win_show(&win)
     hd_win_raise(&win)
-    if is_mac {
-        host_native_configure_window(w, h_px)
-    }
+    host_native_configure_window(w, h_px)
     hd_win_start_text(&win)
     h.wins = [win]
     h.rgba = []u8{}
@@ -384,8 +382,17 @@ pub fn host_desktop_minimize(h $&HostDesktopWindow) {
     }
 }
 
+pub fn host_desktop_is_maximized(h &HostDesktopWindow) bool {
+    if !h.active || h.wins.len == 0 { << false }
+    $ov := false
+    if host_native_is_maximized_override($&ov) { << ov }
+    << h.wins[0].is_maximized()
+}
+
 pub fn host_desktop_toggle_maximize(h $&HostDesktopWindow) bool {
     if !h.active || h.wins.len == 0 { << false }
+    $ov := false
+    if host_native_toggle_maximize_override($&ov) { << ov }
     if h.wins[0].is_maximized() {
         hd_win_restore(&h.wins[0])
         << false
