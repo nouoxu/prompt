@@ -112,7 +112,10 @@ def ensure_binary(target: str, explicit_bin: Path | None, is_xush: bool) -> Path
     out_path.parent.mkdir(parents=True, exist_ok=True)
     xu_bin = find_xu_compiler()
     entry = "cmd/xush/main.xu" if is_xush else "."
-    subprocess.run([xu_bin, "build", f"--target={target}", entry, "-o", str(out_path)], cwd=ROOT, env=xu_build_env(), check=True)
+    extra_args: list[str] = []
+    if target.startswith("windows-") and not is_xush:
+        extra_args = ["--gui", "--icon", str(ROOT / "assets" / "Prompt.ico")]
+    subprocess.run([xu_bin, "build", f"--target={target}", *extra_args, entry, "-o", str(out_path)], cwd=ROOT, env=xu_build_env(), check=True)
     return out_path
 
 

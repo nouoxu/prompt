@@ -462,7 +462,10 @@ pub fn host_desktop_present_rows(h $&HostDesktopWindow, raster $&SwRaster, src_y
             <<
         }
     }
-    need := pw * ph * 4
+    use_2x := (pw == sw * 2 && ph == sh * 2)
+    out_w := pcore.sel_i(use_2x, pw, sw)
+    out_h := pcore.sel_i(use_2x, ph, sh)
+    need := out_w * out_h * 4
     $need_full := !h.rgba_valid
     if h.rgba.len != need {
         h.rgba.resize_zero(need)
@@ -478,7 +481,7 @@ pub fn host_desktop_present_rows(h $&HostDesktopWindow, raster $&SwRaster, src_y
                 h.last_opacity_state = want_st
                 host_native_sync_window_opacity(want_st == 1)
             }
-            hd_win_present(&h.wins[0], &h.rgba, pw, ph)
+            hd_win_present(&h.wins[0], &h.rgba, out_w, out_h)
             if xu_target_os() == PLAT_MACOS && h.last_opacity_state != 3 {
                 h.last_opacity_state = 3
                 host_native_sync_window_opacity(false)
@@ -490,26 +493,12 @@ pub fn host_desktop_present_rows(h $&HostDesktopWindow, raster $&SwRaster, src_y
         dst_u := usize(*((&h.rgba) as *raw u64))
         if dst_u == usize(0) { << }
         src_u := base as usize
-        if pw == sw && ph == sh {
+        if use_2x {
+            drow := usize(out_w * 4)
             $sy := sy0
             while sy < sy1 {
                 $sp := src_u + usize(sy * sw * 4)
-                $dp := dst_u + usize(sy * sw * 4)
-                end_sp := sp + usize(sw * 4)
-                while sp < end_sp {
-                    *(dp as *raw u32) = hd_swizzle_bgra_rgba(*(sp as *raw u32))
-                    sp += usize(4)
-                    dp += usize(4)
-                }
-                sy += 1
-            }
-            h.rgba_valid = true
-        } else if pw == sw * 2 && ph == sh * 2 {
-            drow := usize(pw * 4)
-            $sy := sy0
-            while sy < sy1 {
-                $sp := src_u + usize(sy * sw * 4)
-                $dp0 := dst_u + usize((sy * 2) * pw * 4)
+                $dp0 := dst_u + usize((sy * 2) * out_w * 4)
                 $dp1 := dp0 + drow
                 end_sp := sp + usize(sw * 4)
                 while sp < end_sp {
@@ -523,29 +512,27 @@ pub fn host_desktop_present_rows(h $&HostDesktopWindow, raster $&SwRaster, src_y
                 }
                 sy += 1
             }
-            h.rgba_valid = true
         } else {
-            cw := pcore.min_i(sw, pw)
-            ch := pcore.min_i(sh, ph)
-            $dy := 0
-            while dy < ch {
-                $sp := src_u + usize(dy * sw * 4)
-                $dp := dst_u + usize(dy * pw * 4)
-                for _ in 0:cw {
+            $sy := sy0
+            while sy < sy1 {
+                $sp := src_u + usize(sy * sw * 4)
+                $dp := dst_u + usize(sy * sw * 4)
+                end_sp := sp + usize(sw * 4)
+                while sp < end_sp {
                     *(dp as *raw u32) = hd_swizzle_bgra_rgba(*(sp as *raw u32))
                     sp += usize(4)
                     dp += usize(4)
                 }
-                dy += 1
+                sy += 1
             }
-            h.rgba_valid = false
         }
+        h.rgba_valid = true
     }
     if want_st != h.last_opacity_state || (need_full && xu_target_os() == PLAT_MACOS && h.last_opacity_state != 3) {
         h.last_opacity_state = want_st
         host_native_sync_window_opacity(want_st == 1)
     }
-    hd_win_present(&h.wins[0], &h.rgba, pw, ph)
+    hd_win_present(&h.wins[0], &h.rgba, out_w, out_h)
     if xu_target_os() == PLAT_MACOS && h.last_opacity_state != 3 {
         h.last_opacity_state = 3
         host_native_sync_window_opacity(false)

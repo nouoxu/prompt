@@ -137,12 +137,12 @@ build/prompt-linux-loongarch64: $(APP_SRCS)
 windows-x64: build/prompt-windows-x64.exe
 build/prompt-windows-x64.exe: $(APP_SRCS)
 	@mkdir -p build
-	$(XU) build --target=windows-x64 . -o $@
+	$(XU) build --target=windows-x64 --gui --icon assets/Prompt.ico . -o $@
 
 windows-arm64: build/prompt-windows-arm64.exe
 build/prompt-windows-arm64.exe: $(APP_SRCS)
 	@mkdir -p build
-	$(XU) build --target=windows-arm64 . -o $@
+	$(XU) build --target=windows-arm64 --gui --icon assets/Prompt.ico . -o $@
 
 xuos-x64: build/prompt.xex
 build/prompt.xex: $(APP_SRCS)

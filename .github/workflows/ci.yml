@@ -156,7 +156,11 @@ jobs:
       - name: Build native prompt & xush binaries
         run: |
           mkdir -p build
-          "$XU" build --target="${{ matrix.target }}" . -o "build/prompt${{ matrix.ext }}"
+          PROMPT_EXTRA_FLAGS=()
+          case "${{ matrix.target }}" in
+            windows-*) PROMPT_EXTRA_FLAGS=(--gui --icon assets/Prompt.ico) ;;
+          esac
+          "$XU" build --target="${{ matrix.target }}" "${PROMPT_EXTRA_FLAGS[@]}" . -o "build/prompt${{ matrix.ext }}"
           "$XU" build --target="${{ matrix.target }}" cmd/xush/main.xu -o "build/xush${{ matrix.ext }}"
           if [ "$(uname -s)" = "Darwin" ]; then
             codesign --force --sign - "./build/prompt"
