@@ -50,8 +50,6 @@ pub fn render_prefs_drawer(
     s := $&app.prefs_ui.screen
     c := $&app.prefs_ui.cache
     prend.render_widget_screen(s, c, raster, fonts, px, py, card_a)
-    cl_hov := rect_contains(app.hover_x, app.hover_y, px + 11, py + 11, 22, 22)
-    draw_modal_close_box(raster, &app.theme, px + 11, py + 11, 5, cl_hov)
 }
 
 fn prefs_seg_to_snap(idx int) int {
@@ -343,14 +341,6 @@ pub fn handle_prefs_pointer_down(app $&PromptApp, mx int, my int, btn int, mods 
     ly := my - py
     hit := w_hit($&app.prefs_ui.screen, f64(lx), f64(ly))
     if !rect_contains(mx, my, px, py, pw, ph) && hit <= 0 {
-        app.prefs_open = false
-        app.prefs_key_recording = -1
-        app.prefs_color_editing = false
-        app.upd.mirror_editing = false
-        app.needs_full_redraw = true
-        << true
-    }
-    if lx >= 12 && lx <= 34 && ly >= 10 && ly <= 32 {
         app.prefs_open = false
         app.prefs_key_recording = -1
         app.prefs_color_editing = false

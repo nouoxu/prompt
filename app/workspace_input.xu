@@ -511,17 +511,7 @@ pub fn (a $&PromptApp) handle_pointer_move(px int, py int, btns int, mods int, c
     a.hover_y = py
     a.hover_mods = mods
     if a.prefs_open {
-        moved := handle_prefs_pointer_move(a, px, py, btns, mods)
-        $prx := 0
-        $pry := 0
-        $prw := 0
-        $prh := 0
-        prefs_panel_bounds(a.width, a.height, $&prx, $&pry, $&prw, $&prh)
-        if rect_contains(old_hx, old_hy, prx + 11, pry + 11, 22, 22) != rect_contains(px, py, prx + 11, pry + 11, 22, 22) {
-            a.needs_full_redraw = true
-            << true
-        }
-        << moved
+        << handle_prefs_pointer_move(a, px, py, btns, mods)
     }
     if a.snap_menu_open {
         << handle_snap_pointer_move(a, px, py, btns, mods)

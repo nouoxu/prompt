@@ -425,8 +425,12 @@ fn prefs_build_chrome(s $&widgets.Screen, h $&PrefsWidgetHost, app &PromptApp, p
     prend.patch_header_bar_flat_fill(s, hdr_fill, th)
     w_place(s, hdr_fill, 0, 1.0, 22.0, fw - 2.0, 21.0)
 
-    h.btn_close = w_vbtn(s, draw.ICON_CLOSE, "")
-    prend.patch_modal_close_dot(s, h.btn_close, th)
+    $bc := 0
+    bc = s.modal_close_button() >>> (e) {
+        _ := e.msg()
+        <<
+    }
+    h.btn_close = bc
     w_place(s, h.btn_close, 0, 11.0, 11.0, 22.0, 22.0)
 
     h.ic_hdr = w_icon(s, draw.ICON_SETTINGS, 16.0)

@@ -2,6 +2,7 @@
 
 pcore #prompt/core
 #os
+#ui/widgets
 
 pub const PLAT_MACOS = 0
 pub const PLAT_LINUX = 1
@@ -53,55 +54,23 @@ pub fn platform_has_left_controls() bool {
     << true
 }
 
+fn wc_to_widget_policy(p &WindowControlPolicy) widgets.WindowControlPolicy {
+    << widgets.WindowControlPolicy{show_min: p.show_min, show_max: p.show_max, show_pin: p.show_pin}
+}
+
 pub fn win_ctrl_policy_default() WindowControlPolicy {
-    << WindowControlPolicy{show_min: true, show_max: true, show_pin: true}
-}
-
-fn wc_trim_ascii(raw &string) string {
-    $a := 0
-    $b := raw.len
-    while a < b {
-        c := (*raw)[a] & 255
-        if c == 32 || c == 9 || c == 10 || c == 13 { a += 1 } else { <- }
-    }
-    while b > a {
-        c := (*raw)[b - 1] & 255
-        if c == 32 || c == 9 || c == 10 || c == 13 { b -= 1 } else { <- }
-    }
-    << (*raw)[a:b]
-}
-
-fn parse_wc_bool_val(raw &string, fallback bool) bool {
-    tr := wc_trim_ascii(raw)
-    v := pcore.to_lower_ascii(&tr)
-    if v.len == 0 { << fallback }
-    if v == "0" || v == "false" || v == "off" || v == "no" { << false }
-    if v == "1" || v == "true" || v == "on" || v == "yes" { << true }
-    << fallback
+    d := widgets.window_control_policy_default()
+    << WindowControlPolicy{show_min: d.show_min, show_max: d.show_max, show_pin: d.show_pin}
 }
 
 fn parse_wc_conf_file(path &string, pol $&WindowControlPolicy) {
     raw := try_read(*path + "", "")
     if raw.len == 0 { << }
-    $pos := 0
-    while pos < raw.len {
-        $nl := pcore.index_of_byte(&raw, 10, pos)
-        if nl < 0 { nl = raw.len }
-        line_raw := raw[pos:nl]
-        line := wc_trim_ascii(&line_raw)
-        pos = nl + 1
-        if line.len == 0 || (line[0] & 255) == 35 { -> }
-        eq := pcore.index_of_byte(&line, 61, 0)
-        if eq <= 0 { -> }
-        ks := line[0:eq]
-        vs := line[eq + 1 : line.len]
-        kt := wc_trim_ascii(&ks)
-        k := pcore.to_lower_ascii(&kt)
-        v := wc_trim_ascii(&vs)
-        if k == "winctrl_min" { pol.show_min = parse_wc_bool_val(&v, pol.show_min) }
-        else if k == "winctrl_max" { pol.show_max = parse_wc_bool_val(&v, pol.show_max) }
-        else if k == "winctrl_pin" { pol.show_pin = parse_wc_bool_val(&v, pol.show_pin) }
-    }
+    base := wc_to_widget_policy(pol)
+    np := widgets.parse_window_control_policy_text(&raw, &base)
+    pol.show_min = np.show_min
+    pol.show_max = np.show_max
+    pol.show_pin = np.show_pin
 }
 
 pub fn platform_win_ctrl_policy() WindowControlPolicy {
@@ -124,25 +93,22 @@ pub fn platform_win_ctrl_policy() WindowControlPolicy {
         if conf.len > 0 { parse_wc_conf_file(&conf, $&pol) }
     }
     e_min := os.getenv("XU_WIN_CTRL_MIN")
-    if e_min.len > 0 { pol.show_min = parse_wc_bool_val(&e_min, pol.show_min) }
     e_max := os.getenv("XU_WIN_CTRL_MAX")
-    if e_max.len > 0 { pol.show_max = parse_wc_bool_val(&e_max, pol.show_max) }
     e_pin := os.getenv("XU_WIN_CTRL_PIN")
-    if e_pin.len > 0 { pol.show_pin = parse_wc_bool_val(&e_pin, pol.show_pin) }
-    << pol
+    base := wc_to_widget_policy(&pol)
+    np := widgets.window_control_policy_apply_env(&base, &e_min, &e_max, &e_pin)
+    << WindowControlPolicy{show_min: np.show_min, show_max: np.show_max, show_pin: np.show_pin}
 }
 
 pub fn win_ctrl_slots(p &WindowControlPolicy) []int {
-    _ := p
-    << [WIN_BTN_CLOSE, WIN_BTN_MAX, WIN_BTN_MIN, WIN_BTN_PIN]
+    wp := wc_to_widget_policy(p)
+    arr := wp.slots()
+    << [arr[0], arr[1], arr[2], arr[3]]
 }
 
 pub fn win_ctrl_slot_enabled(p &WindowControlPolicy, kind int) bool {
-    if kind == WIN_BTN_CLOSE { << true }
-    if kind == WIN_BTN_MAX { << p.show_max }
-    if kind == WIN_BTN_MIN { << p.show_min }
-    if kind == WIN_BTN_PIN { << p.show_pin }
-    << false
+    wp := wc_to_widget_policy(p)
+    << wp.slot_enabled(kind)
 }
 
 pub fn win_ctrl_count(p &WindowControlPolicy) int {
@@ -192,14 +158,8 @@ pub fn win_ctrl_nchittest_right(p &WindowControlPolicy) int {
 }
 
 pub fn win_ctrl_hit_btn(p &WindowControlPolicy, wx int, wy int, mx int, my int) int {
-    bx := wx + WIN_CTRL_MARGIN
-    by := wy + WIN_CTRL_MARGIN
-    if mx < bx || mx >= bx + 32 || my < by || my >= by + 32 { << -1 }
-    slots := win_ctrl_slots(p)
-    si := pcore.sel_i(my < by + 16, 0, 1) * 2 + pcore.sel_i(mx < bx + 16, 0, 1)
-    kind := slots[si]
-    if !win_ctrl_slot_enabled(p, kind) { << -1 }
-    << kind
+    wp := wc_to_widget_policy(p)
+    << widgets.window_control_hit_button(&wp, wx + WIN_CTRL_MARGIN, wy + WIN_CTRL_MARGIN, mx, my)
 }
 
 pub fn platform_mod_label() string {
