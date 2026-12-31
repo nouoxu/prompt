@@ -248,13 +248,40 @@ ICNS_PNG_TYPES = (
 )
 
 
+ICONSET_SIZES = (
+    ("icon_16x16.png", 16),
+    ("icon_16x16@2x.png", 32),
+    ("icon_32x32.png", 32),
+    ("icon_32x32@2x.png", 64),
+    ("icon_128x128.png", 128),
+    ("icon_128x128@2x.png", 256),
+    ("icon_256x256.png", 256),
+    ("icon_256x256@2x.png", 512),
+    ("icon_512x512.png", 512),
+    ("icon_512x512@2x.png", 1024),
+)
+
+
 def build_icns_from_svg(svg_path: Path, icns_out: Path) -> bool:
-    """Render an SVG mark to a valid Apple .icns bundle (PNG chunks)."""
+    """Render an SVG mark to a valid Apple .icns bundle."""
     if not svg_path.is_file():
         return False
     rsvg = shutil.which("rsvg-convert")
     if not rsvg:
         return False
+    icns_out.parent.mkdir(parents=True, exist_ok=True)
+    iconutil = shutil.which("iconutil") if platform.system() == "Darwin" else None
+    if iconutil:
+        with tempfile.TemporaryDirectory(prefix="xu-icns-") as tmp:
+            iconset = Path(tmp) / "App.iconset"
+            iconset.mkdir(parents=True, exist_ok=True)
+            for name, size in ICONSET_SIZES:
+                subprocess.run(
+                    [rsvg, "-w", str(size), "-h", str(size), str(svg_path), "-o", str(iconset / name)],
+                    check=True,
+                )
+            subprocess.run([iconutil, "-c", "icns", str(iconset), "-o", str(icns_out)], check=True)
+        return True
     chunks = bytearray()
     with tempfile.TemporaryDirectory(prefix="xu-icns-") as tmp:
         for size, ostype in ICNS_PNG_TYPES:
@@ -267,6 +294,18 @@ def build_icns_from_svg(svg_path: Path, icns_out: Path) -> bool:
             chunks += ostype + struct.pack(">I", 8 + len(data)) + data
     icns_out.write_bytes(b"icns" + struct.pack(">I", 8 + len(chunks)) + bytes(chunks))
     return True
+
+
+def ensure_macos_icon(dest_icns: Path) -> bool:
+    """Produce Prompt.icns from SVG when rsvg-convert exists, else copy assets/Prompt.icns."""
+    if build_icns_from_svg(ROOT / "site" / "assets" / "prompt_mark.svg", dest_icns):
+        return True
+    fallback = ROOT / "assets" / "Prompt.icns"
+    if fallback.is_file():
+        dest_icns.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(fallback, dest_icns)
+        return True
+    return False
 
 
 def set_pe_gui_subsystem(exe_path: Path) -> None:
@@ -373,9 +412,13 @@ def build_macos_app(
         if cfg_src.is_file():
             shutil.copy2(cfg_src, res_dir / "config.xun")
 
-        icon_entry = ""
-        if build_icns_from_svg(ROOT / "site" / "assets" / "prompt_mark.svg", res_dir / "Prompt.icns"):
-            icon_entry = "    <key>CFBundleIconFile</key>\n    <string>Prompt</string>\n"
+        dest_icns = res_dir / "Prompt.icns"
+        if not ensure_macos_icon(dest_icns) or not dest_icns.is_file():
+            raise SystemExit("Missing or invalid Prompt.icns for macOS app bundle")
+        icns_data = dest_icns.read_bytes()
+        if len(icns_data) < 8 or not icns_data.startswith(b"icns"):
+            raise SystemExit("Missing or invalid Prompt.icns for macOS app bundle")
+        icon_entry = "    <key>CFBundleIconFile</key>\n    <string>Prompt</string>\n"
 
         plist = f"""<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
