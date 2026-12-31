@@ -70,34 +70,43 @@ pub fn complete_command_prefix(prefix &string) CompletionResult {
 
 fn complete_path_token(env &psh.ShellEnv, tok &string, dirs_only bool) CompletionResult {
     $raw := *tok + ""
-    home := env.get_var(&"HOME")
+    home := env.home_dir()
     $tilde_pfx := false
-    if pcore.starts_with(&raw, "~/") && home.len > 0 {
+    if (pcore.starts_with(&raw, "~/") || pcore.starts_with(&raw, "~\\")) && home.len > 0 {
         raw = home + raw[1:raw.len]
         tilde_pfx = true
     } else if raw == "~" && home.len > 0 {
-        << CompletionResult{common_suffix: "/", replace_start: 0, replace_end: tok.len, candidates: ["~/"]}
+        t_sep := pcore.sel_s(xu_target_os() == 2, "\\", "/")
+        << CompletionResult{common_suffix: t_sep + "", replace_start: 0, replace_end: tok.len, candidates: ["~" + t_sep]}
     }
 
     $last_sl := -1
     for i in 0:raw.len {
-        if (raw[i] & 255) == 47 { last_sl = i }
+        b := raw[i] & 255
+        if b == 47 || b == 92 { last_sl = i }
     }
     $disp_dir := ""
     $search_dir := env.cwd + ""
     $base_pfx := raw + ""
+    $trail_sep := pcore.sel_s(xu_target_os() == 2, "\\", "/")
     if last_sl == 0 {
-        disp_dir = "/"
-        search_dir = "/"
+        sep_s := pcore.sel_s((raw[0] & 255) == 92, "\\", "/")
+        disp_dir = sep_s + ""
+        search_dir = psh.normalize_dir_path(&env.cwd, &sep_s)
         base_pfx = raw[1:raw.len]
     } else if last_sl > 0 {
-        dir_part := raw[0:last_sl]
+        sep_s := pcore.sel_s((raw[last_sl] & 255) == 92, "\\", "/")
+        $dir_part := raw[0:last_sl]
+        if dir_part.len == 2 && (dir_part[1] & 255) == 58 {
+            dir_part = dir_part + sep_s
+        }
         search_dir = psh.normalize_dir_path(&env.cwd, &dir_part)
         base_pfx = raw[last_sl + 1 : raw.len]
         if tilde_pfx && pcore.starts_with(&dir_part, home + "") {
-            disp_dir = "~" + dir_part[home.len : dir_part.len] + "/"
+            disp_dir = "~" + dir_part[home.len : dir_part.len] + sep_s
         } else {
-            disp_dir = dir_part + "/"
+            raw_dp := raw[0:last_sl]
+            disp_dir = raw_dp + sep_s
         }
     }
 
@@ -110,7 +119,7 @@ fn complete_path_token(env &psh.ShellEnv, tok &string, dirs_only bool) Completio
         nm := it.name + ""
         if !want_dot && pcore.starts_with(&nm, ".") { -> }
         if pcore.starts_with(&nm, base_pfx + "") {
-            trail := pcore.sel_s(it.is_dir, "/", "")
+            trail := pcore.sel_s(it.is_dir, trail_sep, "")
             push_unique_sorted($&matches, disp_dir + nm + trail)
         }
     }

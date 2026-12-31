@@ -114,7 +114,117 @@ pub fn sort_strings_inplace(arr $&[]string) {
     }
 }
 
+fn is_ascii_alpha(b int) bool {
+    << (b >= 65 && b <= 90) || (b >= 97 && b <= 122)
+}
+
+fn to_upper_ascii_byte(b int) int {
+    if b >= 97 && b <= 122 { << b - 32 }
+    << b
+}
+
+fn is_path_sep_byte(b int) bool {
+    << b == 47 || b == 92
+}
+
+fn has_win_drive_prefix(p &string) bool {
+    << p.len >= 2 && is_ascii_alpha((*p)[0] & 255) && ((*p)[1] & 255) == 58
+}
+
+fn is_win_unc_prefix(p &string) bool {
+    << p.len >= 2 && ((*p)[0] & 255) == 92 && ((*p)[1] & 255) == 92
+}
+
+fn join_dir_child(dir &string, name &string) string {
+    if dir.len == 0 { << *name + "" }
+    last := (*dir)[dir.len - 1] & 255
+    if last == 47 || last == 92 { << *dir + *name }
+    $use_bs := has_win_drive_prefix(dir) || is_win_unc_prefix(dir)
+    if !use_bs {
+        for i in 0:dir.len {
+            if ((*dir)[i] & 255) == 92 {
+                use_bs = true
+                <-
+            }
+        }
+    }
+    sep := pcore.sel_s(use_bs, "\\", "/")
+    << *dir + sep + *name
+}
+
+fn split_win_segments(rest &string, min_keep int) []string {
+    $segs := []string{}
+    $start := 0
+    while start <= rest.len {
+        $end := start
+        while end < rest.len && !is_path_sep_byte((*rest)[end] & 255) {
+            end += 1
+        }
+        seg := (*rest)[start:end]
+        if seg == ".." {
+            if segs.len > min_keep { segs = segs[0 : segs.len - 1] }
+        } else if seg.len > 0 && seg != "." {
+            segs.push(seg)
+        }
+        start = end + 1
+    }
+    << segs
+}
+
 pub fn normalize_dir_path(cwd &string, target &string) string {
+    t_unc := is_win_unc_prefix(target)
+    t_drv := has_win_drive_prefix(target)
+    c_unc := is_win_unc_prefix(cwd)
+    c_drv := has_win_drive_prefix(cwd)
+
+    if t_unc || (!t_drv && c_unc && !(target.len > 0 && is_path_sep_byte((*target)[0] & 255))) {
+        $raw := ""
+        if t_unc {
+            raw = (*target)[2 : target.len]
+        } else {
+            raw = (*cwd)[2 : cwd.len] + "\\" + *target
+        }
+        // Preserve \\server\share when resolving .. inside a UNC path.
+        segs := split_win_segments(&raw, 2)
+        if segs.len == 0 { << "\\\\" }
+        $out := "\\\\" + segs[0]
+        for i in 1:segs.len {
+            out = out + "\\" + segs[i]
+        }
+        << out
+    }
+
+    if t_drv || c_drv {
+        $drv_b := 67
+        $rest := ""
+        if t_drv {
+            drv_b = to_upper_ascii_byte((*target)[0] & 255)
+            if target.len == 2 || is_path_sep_byte((*target)[2] & 255) {
+                rest = (*target)[2 : target.len]
+            } else if c_drv && to_upper_ascii_byte((*cwd)[0] & 255) == drv_b {
+                rest = (*cwd)[2 : cwd.len] + "\\" + (*target)[2 : target.len]
+            } else {
+                rest = (*target)[2 : target.len]
+            }
+        } else if target.len > 0 && is_path_sep_byte((*target)[0] & 255) {
+            drv_b = to_upper_ascii_byte((*cwd)[0] & 255)
+            rest = (*target)[1 : target.len]
+        } else {
+            drv_b = to_upper_ascii_byte((*cwd)[0] & 255)
+            rest = (*cwd)[2 : cwd.len] + "\\" + *target
+        }
+        $drv := ""
+        drv.push_byte(drv_b)
+        drv.push_byte(58)
+        segs := split_win_segments(&rest, 0)
+        if segs.len == 0 { << drv + "\\" }
+        $out := drv
+        for i in 0:segs.len {
+            out = out + "\\" + segs[i]
+        }
+        << out
+    }
+
     $raw := *target + ""
     if !pcore.starts_with(&raw, "/") {
         if *cwd == "/" { raw = "/" + raw }
@@ -149,18 +259,25 @@ pub fn expand_glob_word(cwd &string, word &string) []string {
     }
     $last_slash := -1
     for i in 0:word.len {
-        if ((*word)[i] & 255) == 47 { last_slash = i }
+        if is_path_sep_byte((*word)[i] & 255) { last_slash = i }
     }
     $dir_prefix := ""
     $search_dir := *cwd + ""
     $pat := *word + ""
     if last_slash == 0 {
-        dir_prefix = "/"
-        search_dir = "/"
+        $sep_s := "/"
+        if ((*word)[0] & 255) == 92 { sep_s = "\\" }
+        dir_prefix = sep_s + ""
+        search_dir = normalize_dir_path(cwd, &sep_s)
         pat = (*word)[1 : word.len]
     } else if last_slash > 0 {
-        raw_dir := (*word)[0:last_slash]
-        dir_prefix = raw_dir + "/"
+        $raw_dir := (*word)[0:last_slash]
+        $sep_s := "/"
+        if ((*word)[last_slash] & 255) == 92 { sep_s = "\\" }
+        dir_prefix = raw_dir + sep_s
+        if has_win_drive_prefix(&raw_dir) && raw_dir.len == 2 {
+            raw_dir = raw_dir + "\\"
+        }
         search_dir = normalize_dir_path(cwd, &raw_dir)
         pat = (*word)[last_slash + 1 : word.len]
     }

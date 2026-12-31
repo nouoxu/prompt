@@ -161,16 +161,9 @@ pub fn host_desktop_window_empty() HostDesktopWindow {
 }
 
 pub fn host_desktop_set_titlebar_drag(h $&HostDesktopWindow, enable bool) {
-    if !h.active || h.wins.len == 0 || xu_target_os() == PLAT_MACOS { << }
-    if h.last_drag_ok == enable { << }
+    // Window dragging is handled via begin_drag() on pointer-down so active
+    // titlebar/tabbar clicks never race with WM_NCHITTEST/HTCAPTION.
     h.last_drag_ok = enable
-    ht := window.HitTestMargins{
-        titlebar_height: pcore.sel_i(enable, pcore.TITLEBAR_H, 0),
-        resize_border: 6,
-        drag_exclude_right: 360,
-        enabled: true
-    }
-    hd_win_set_hit_test(&h.wins[0], &ht)
 }
 
 pub fn host_desktop_set_option_as_meta(h $&HostDesktopWindow, on bool) {
@@ -207,7 +200,12 @@ pub fn host_desktop_begin_window_drag(h $&HostDesktopWindow) {
             h.pre_drag_rect = cur_win
             h.drag_snap_pending = true
         }
-        if xu_target_os() == PLAT_MACOS {
+        if h.wins.len > 0 {
+            _ := h.wins[0].begin_drag() >>> (err) {
+                _ := err
+                <<
+            }
+        } else if xu_target_os() == PLAT_MACOS {
             host_native_begin_window_drag()
         }
     }
@@ -321,9 +319,9 @@ pub fn host_desktop_open(h $&HostDesktopWindow, title &string, w int, h_px int) 
     hd_win_set_min_size(&win, 640, 380)
     is_mac := xu_target_os() == PLAT_MACOS
     ht := window.HitTestMargins{
-        titlebar_height: pcore.TITLEBAR_H,
+        titlebar_height: 0,
         resize_border: 6,
-        drag_exclude_right: 266,
+        drag_exclude_right: 0,
         enabled: !is_mac
     }
     hd_win_set_hit_test(&win, &ht)

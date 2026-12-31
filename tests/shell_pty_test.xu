@@ -82,7 +82,8 @@ fn test_phase2_native_posix_pty(s $&TestSuite) {
 
 fn test_phase3_xush_language_engine(s $&TestSuite) {
     base_tmp := plat.platform_temp_dir()
-    tmp_dir := base_tmp + "/prompt_xush_suite_" + str(os.getpid())
+    xush_sub := "prompt_xush_suite_" + str(os.getpid())
+    tmp_dir := plat.plat_join_path(&base_tmp, &xush_sub)
     $env := psh.shell_env_new(base_tmp + "")
     _ := env.eval_line(&("rm -rf " + tmp_dir + "; mkdir -p " + tmp_dir), false)
     _ := env.eval_line(&("cd " + tmp_dir), false)
@@ -127,14 +128,14 @@ fn test_phase3_xush_language_engine(s $&TestSuite) {
 
     // Directory stack pushd / popd / cd -
     _ := env.eval_line(&"mkdir -p sub1; pushd sub1 > /dev/null", false)
-    in_sub := pcore.ends_with(&env.cwd, "/sub1")
+    in_sub := pcore.ends_with(&env.cwd, "/sub1") || pcore.ends_with(&env.cwd, "\\sub1")
     _ := env.eval_line(&"popd > /dev/null", false)
     s.check(in_sub && env.cwd == tmp_dir, "pushd and popd directory stack")
 
     // ls -l / -ln / -lh / -ld / symlink metadata (owner, group, mode, nlink, size, target)
     if plat.platform_is_hosted() {
-        a_path := tmp_dir + "/a.txt"
         a_nm := "a.txt"
+        a_path := plat.plat_join_path(&tmp_dir, &a_nm)
         $ok_a := false
         st_a := psh.shell_fs_lstat_entry(&a_path, &a_nm, $&ok_a)
         exp_owner := psh.shell_fs_uid_name(st_a.uid)
@@ -205,7 +206,8 @@ fn test_phase3_xush_language_engine(s $&TestSuite) {
 
 fn test_phase4_completion_and_zle(s $&TestSuite) {
     base_tmp := plat.platform_temp_dir()
-    tmp_dir := base_tmp + "/prompt_comp_suite_" + str(os.getpid())
+    comp_sub := "prompt_comp_suite_" + str(os.getpid())
+    tmp_dir := plat.plat_join_path(&base_tmp, &comp_sub)
     $env := psh.shell_env_new(base_tmp + "")
     _ := env.eval_line(&("rm -rf " + tmp_dir + "; mkdir -p " + tmp_dir + "/docs_dir; touch " + tmp_dir + "/note_file.txt"), false)
     _ := env.eval_line(&("cd " + tmp_dir), false)

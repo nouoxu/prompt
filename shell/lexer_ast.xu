@@ -1,6 +1,7 @@
 @prompt/shell
 
 pcore #prompt/core
+plat #prompt/platform
 #strings
 
 pub const TOK_WORD = 0
@@ -285,9 +286,11 @@ pub fn tokenize_and_expand(env $&ShellEnv, line &string) []ShellToken {
 
         // Tilde expansion at start of unquoted word
         if !in_word && c == 126 {
-            next_ok := i + 1 >= n || ((*line)[i + 1] & 255) == 47 || ((*line)[i + 1] & 255) == 32 || ((*line)[i + 1] & 255) == 9
+            $nb := 0
+            if i + 1 < n { nb = (*line)[i + 1] & 255 }
+            next_ok := i + 1 >= n || nb == 47 || nb == 92 || nb == 32 || nb == 9
             if next_ok {
-                home := env.get_var(&"HOME")
+                home := env.home_dir()
                 if home.len > 0 {
                     cur = cur + home
                     in_word = true
@@ -333,9 +336,23 @@ pub fn tokenize_and_expand(env $&ShellEnv, line &string) []ShellToken {
             if i < n { i += 1 }
             ->
         }
-        if c == 92 && i + 1 < n { // Backslash escape
+        if c == 92 && i + 1 < n { // Backslash escape (preserve path separator on Windows)
+            nc := (*line)[i + 1] & 255
+            if xu_target_os() == plat.PLAT_WINDOWS {
+                is_escapable := nc == 32 || nc == 9 || nc == 34 || nc == 39 || nc == 36 || nc == 92 ||
+                                nc == 59 || nc == 124 || nc == 38 || nc == 60 || nc == 62
+                if is_escapable {
+                    was_quoted = true
+                    cur.push_byte(nc)
+                    i += 2
+                    ->
+                }
+                cur.push_byte(92)
+                i += 1
+                ->
+            }
             was_quoted = true
-            cur.push_byte((*line)[i + 1] & 255)
+            cur.push_byte(nc)
             i += 2
             ->
         }

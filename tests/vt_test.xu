@@ -597,6 +597,55 @@ fn test_window_pin_and_snap(s $&TestSuite) {
     s.check(cr_pin.candidates.len == 3 && cr_snap.candidates.len == 1 && cr_snap.candidates[0] == "visor" && cr_mag.candidates.len == 3, "comp completed ui pin, ui snap v -> visor, and ui magnetic-snap")
 }
 
+fn test_osc7_windows_drive_uri(s $&TestSuite) {
+    $t := pvt.terminal_new(80, 24, 64, "/tmp", "write-only")
+    seq := pcore.esc() + "]7;file://localhost/C:/Users/nouo" + pcore.bel()
+    t.feed(&seq)
+    want := pcore.sel_s(xu_target_os() == plat.PLAT_WINDOWS, "C:\\Users\\nouo", "C:/Users/nouo")
+    s.check(t.osc.cwd == want, "OSC 7 file://localhost/C:/Users/nouo preserves drive path")
+    seq2 := pcore.esc() + "]7;file://localhostC:\\Users\\nouo" + pcore.bel()
+    t.feed(&seq2)
+    s.check(t.osc.cwd == want, "OSC 7 malformed file://localhostC:\\Users\\nouo does not collapse to /")
+}
+
+fn test_windows_paths_and_home_cd(s $&TestSuite) {
+    win_cwd := "C:\\Users\\nouo"
+    s.check(psh.normalize_dir_path(&win_cwd, &".") == "C:\\Users\\nouo", "win normalize '.' preserves C:\\Users\\nouo")
+    s.check(psh.normalize_dir_path(&win_cwd, &"..") == "C:\\Users", "win normalize '..' moves to C:\\Users")
+    win_users := "C:\\Users"
+    s.check(psh.normalize_dir_path(&win_users, &"..") == "C:\\", "win normalize '..' from C:\\Users moves to C:\\")
+    win_root := "C:\\"
+    s.check(psh.normalize_dir_path(&win_root, &"..") == "C:\\", "win normalize '..' at root stays C:\\")
+    s.check(psh.normalize_dir_path(&win_cwd, &"/") == "C:\\", "win normalize '/' maps to drive root C:\\")
+    s.check(psh.normalize_dir_path(&win_cwd, &"Desktop/app") == "C:\\Users\\nouo\\Desktop\\app", "win normalize relative slash path")
+    s.check(psh.normalize_dir_path(&win_cwd, &"D:\\Work") == "D:\\Work", "win normalize absolute other drive")
+    win_low := "c:\\users\\nouo"
+    s.check(psh.normalize_dir_path(&win_low, &"sub\\..\\doc") == "C:\\users\\nouo\\doc", "win normalize mixed case drive and ..")
+    unc := "\\\\server\\share\\dir"
+    s.check(psh.normalize_dir_path(&unc, &"..") == "\\\\server\\share", "win UNC normalize '..' keeps \\\\server\\share")
+    unc2 := "\\\\server\\share\\a"
+    s.check(psh.normalize_dir_path(&unc2, &"..\\..") == "\\\\server\\share", "win UNC normalize clamps at share root")
+
+    base_tmp := plat.platform_temp_dir()
+    $env := psh.shell_env_new(base_tmp + "")
+    sub_home := base_tmp + "/prompt_home_cd_" + str(os.getpid())
+    _ := env.eval_line(&("rm -rf " + sub_home + "; mkdir -p " + sub_home + "/work"), false)
+    env.set_var(&"HOME", &sub_home)
+    _ := env.eval_line(&("cd " + sub_home + "/work"), false)
+    r_cd := env.eval_line(&"cd", false)
+    s.check(r_cd.exit_code == 0 && env.cwd == sub_home, "cd with no args jumps to HOME")
+    _ := env.eval_line(&("rm -rf " + sub_home), false)
+
+    $cfg := pcore.config_default()
+    cfg.chrome_style = pcore.CHROME_FULL
+    cfg.tab_bar_mode = pcore.TABBAR_TOP
+    $app := papp.app_new(1120, 700, cfg, "/workspace/nouoxu/prompt")
+    s.check(app.is_titlebar_drag_region(900, pcore.TITLEBAR_H + 17), "empty top tab bar area is window drag region")
+    _ := app.handle_pointer_down(900, pcore.TITLEBAR_H + 17)
+    s.check(app.want_window_drag, "single click on empty top tab bar requests window drag")
+    for ci in 0:app.panes.len { app.panes[ci].close_session() }
+}
+
 fn main() {
     args := os.args()
     $bench_only := false
@@ -612,6 +661,8 @@ fn main() {
         test_ui_customization_and_workspace($&suite)
         test_all_config_options_end_to_end($&suite)
         test_window_pin_and_snap($&suite)
+        test_osc7_windows_drive_uri($&suite)
+        test_windows_paths_and_home_cd($&suite)
     }
     run_throughput_benchmark(pcore.sel_i(bench_only, 120, 24))
     if !bench_only {

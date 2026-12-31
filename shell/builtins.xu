@@ -129,7 +129,9 @@ fn eval_ui_builtin(words &[]string, nl &string) StageExecOut {
             if ti > 0 { tlist = tlist + "|" }
             tlist = tlist + tnames[ti]
         }
-        $o := esc + "[1mPrompt Live UI Customizer (`ui` / `Cmd+,` / `Cmd+Shift+P`):" + esc + "[0m" + *nl
+        prefs_key := pcore.sel_s(xu_target_os() == plat.PLAT_MACOS, "Cmd+,", "Ctrl+,")
+        pal_key := pcore.sel_s(xu_target_os() == plat.PLAT_MACOS, "Cmd+Shift+P", "Ctrl+Shift+P")
+        $o := esc + "[1mPrompt Live UI Customizer (`ui` / `" + prefs_key + "` / `" + pal_key + "`):" + esc + "[0m" + *nl
         o = o + "  ui theme <" + tlist + ">" + *nl
         o = o + "  ui profile <name>                  |  ui locale <zh-CN|en-US|ja-JP>" + *nl
         o = o + "  ui chrome <full|compact|zen>       |  ui tabbar <top|bottom|auto|hidden>" + *nl
@@ -279,12 +281,13 @@ pub fn (e $&ShellEnv) exec_builtin(words &[]string, stdin_s &string, nl &string)
                 target = words[1] + ""
             }
         } else {
-            h := e.get_var(&"HOME")
+            h := e.home_dir()
             if h.len > 0 { target = h }
         }
         next_dir := normalize_dir_path(&e.cwd, &target)
         if !shell_fs_is_dir(&next_dir) {
-            << StageExecOut{stdout_s: "", stderr_s: "cd: no such directory: " + words[pcore.min_i(1, words.len - 1)] + *nl, exit_code: 1, should_exit: false}
+            err_lbl := pcore.sel_s(words.len >= 2, words[pcore.min_i(1, words.len - 1)] + "", target + "")
+            << StageExecOut{stdout_s: "", stderr_s: "cd: no such directory: " + err_lbl + *nl, exit_code: 1, should_exit: false}
         }
         e.oldpwd = e.cwd + ""
         e.cwd = next_dir + ""

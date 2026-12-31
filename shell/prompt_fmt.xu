@@ -39,10 +39,18 @@ fn dir_basename(p &string) string {
 
 fn shorten_home_path(cwd &string, home &string) string {
     $disp := *cwd + ""
-    if home.len > 1 && pcore.starts_with(&disp, *home + "") {
-        rest := disp[home.len : disp.len]
-        if rest.len == 0 || (rest[0] & 255) == 47 || (rest[0] & 255) == 92 {
-            disp = "~" + rest
+    if home.len > 1 && disp.len >= home.len {
+        $matched := pcore.starts_with(&disp, *home + "")
+        if !matched && xu_target_os() == plat.PLAT_WINDOWS {
+            disp_low := pcore.to_lower_ascii(&disp)
+            home_low := pcore.to_lower_ascii(home)
+            matched = pcore.starts_with(&disp_low, home_low + "")
+        }
+        if matched {
+            rest := disp[home.len : disp.len]
+            if rest.len == 0 || (rest[0] & 255) == 47 || (rest[0] & 255) == 92 {
+                disp = "~" + rest
+            }
         }
     }
     << disp
@@ -96,7 +104,7 @@ fn render_prompt_template(e &ShellEnv, tmpl &string) string {
                 ->
             }
             if nc == 119 { // \w -> ~-shortened cwd
-                home := e.get_var(&"HOME")
+                home := e.home_dir()
                 out = out + shorten_home_path(&e.cwd, &home)
                 i += 2
                 ->
@@ -159,18 +167,32 @@ fn default_prompt_body(e &ShellEnv) string {
     badge := pcore.sel_s(e.last_exit == 0,
         esc + "[1;38;2;16;185;129m●" + esc + "[0m",
         esc + "[1;38;2;244;63;94m×" + esc + "[0m")
-    home := e.get_var(&"HOME")
+    home := e.home_dir()
     disp_cwd := shorten_home_path(&e.cwd, &home)
     << badge + " " + esc + "[1;38;2;225;29;72mxush" + esc + "[0m:" + esc + "[1;38;2;56;189;248m" + disp_cwd + esc + "[0m " + esc + "[38;2;148;163;184m❯" + esc + "[0m "
+}
+
+fn format_osc7_uri_path(cwd &string) string {
+    if has_win_drive_prefix(cwd) {
+        $p := "/"
+        for i in 0:cwd.len {
+            b := (*cwd)[i] & 255
+            if b == 92 { p.push_byte(47) }
+            else { p.push_byte(b) }
+        }
+        << p
+    }
+    << *cwd + ""
 }
 
 fn wrap_semantic_prompt(e &ShellEnv, body &string, semantic bool) string {
     if !semantic { << *body + "" }
     esc := pcore.esc()
     bel := pcore.bel()
-    home := e.get_var(&"HOME")
+    home := e.home_dir()
     disp_cwd := shorten_home_path(&e.cwd, &home)
-    << esc + "]7;file://localhost" + e.cwd + bel +
+    uri_path := format_osc7_uri_path(&e.cwd)
+    << esc + "]7;file://localhost" + uri_path + bel +
        esc + "]0;令台 Prompt — " + disp_cwd + bel +
        esc + "]133;A" + bel +
        *body +

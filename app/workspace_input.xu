@@ -7,13 +7,21 @@ prend #prompt/render
 // Workspace Pointer, Hover Cursor, Chrome, Status Bar Pills & Split-Divider Routing.
 
 pub fn (a &PromptApp) is_titlebar_drag_region(px int, py int) bool {
-    if a.tab_drag.active || a.cfg.chrome_style == pcore.CHROME_ZEN || py < 0 || py >= pcore.TITLEBAR_H { << false }
+    if a.tab_drag.active || a.cfg.chrome_style == pcore.CHROME_ZEN || py < 0 { << false }
     if a.prefs_open || a.palette_open || a.ctx_menu_open || a.paste_dlg_open || a.snap_menu_open { << false }
-    if titlebar_button_index_at(a.width, px, py) >= 0 { << false }
-    if px < plat.win_ctrl_drag_excl_left(&a.win_ctrl_policy) { << false }
-    compact_start := plat.win_ctrl_left_inset(&a.win_ctrl_policy) + 4
-    if a.cfg.chrome_style == pcore.CHROME_COMPACT && tab_strip_hover_hit(a, px, compact_start) { << false }
-    << px < a.width - 232
+    if py < pcore.TITLEBAR_H {
+        if titlebar_button_index_at(a.width, px, py) >= 0 { << false }
+        if px < plat.win_ctrl_drag_excl_left(&a.win_ctrl_policy) { << false }
+        compact_start := plat.win_ctrl_left_inset(&a.win_ctrl_policy) + 4
+        if a.cfg.chrome_style == pcore.CHROME_COMPACT && tab_strip_hover_hit(a, px, compact_start) { << false }
+        << px < a.width - 232
+    }
+    if a.is_tabbar_visible() && a.cfg.tab_bar_mode != pcore.TABBAR_BOTTOM && a.cfg.chrome_style != pcore.CHROME_COMPACT {
+        if py >= pcore.TITLEBAR_H && py < pcore.TITLEBAR_H + pcore.TABBAR_H {
+            << !tab_strip_hover_hit(a, px, 8)
+        }
+    }
+    << false
 }
 
 pub fn (a &PromptApp) hover_cursor_shape(px int, py int) int {
@@ -367,7 +375,7 @@ pub fn (a $&PromptApp) handle_pointer_down_ex(px int, py int, btn int, mods int,
         if a.cfg.chrome_style == pcore.CHROME_COMPACT && px >= compact_start && px < a.width - right_excl {
             if handle_tab_strip_click(a, px, py, btn, mods, compact_start) { << true }
         }
-        if btn == 1 && py < pcore.TITLEBAR_H && px >= 78 && px < a.width - right_excl {
+        if btn == 1 && py < pcore.TITLEBAR_H && px >= plat.win_ctrl_drag_excl_left(&a.win_ctrl_policy) && px < a.width - right_excl {
             if a.click_streak == 2 { a.want_window_maximize = true }
             else { a.want_window_drag = true }
             << true
@@ -380,6 +388,11 @@ pub fn (a $&PromptApp) handle_pointer_down_ex(px int, py int, btn int, mods int,
                             pcore.TITLEBAR_H)
         if py >= tb_y && py < tb_y + pcore.TABBAR_H {
             if handle_tab_strip_click(a, px, py, btn, mods, 8) { << true }
+            if btn == 1 && a.cfg.tab_bar_mode != pcore.TABBAR_BOTTOM {
+                if a.click_streak == 2 { a.want_window_maximize = true }
+                else { a.want_window_drag = true }
+                << true
+            }
         }
     }
 

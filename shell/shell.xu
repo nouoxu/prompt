@@ -41,6 +41,23 @@ pub fn shell_env_new(initial_cwd string) ShellEnv {
     if cwd.len == 0 { cwd = plat.platform_initial_cwd() }
     $spid := 1
     if plat.platform_is_hosted() { spid = os.getpid() }
+    $vkeys := ["SHELL", "TERM", "COLORTERM", "PROMPT_VERSION", "PWD"]
+    $vvals := ["xush", "xterm-256color", "truecolor", pcore.PROMPT_VERSION, cwd + ""]
+    if plat.platform_is_hosted() && os.getenv("HOME").len == 0 {
+        ph := plat.platform_home_dir()
+        if ph.len > 0 {
+            vkeys.push("HOME")
+            vvals.push(ph)
+        }
+    }
+    $akeys := ["ll", "la"]
+    $avals := ["ls -la", "ls -a"]
+    if xu_target_os() == plat.PLAT_WINDOWS {
+        akeys.push("cls")
+        avals.push("clear")
+        akeys.push("dir")
+        avals.push("ls -l")
+    }
     $e := ShellEnv{
         cwd: cwd + "",
         oldpwd: cwd + "",
@@ -49,10 +66,10 @@ pub fn shell_env_new(initial_cwd string) ShellEnv {
         cmd_seq: 0,
         shell_pid: spid,
         recursion_depth: 0,
-        var_keys: ["SHELL", "TERM", "COLORTERM", "PROMPT_VERSION", "PWD"],
-        var_vals: ["xush", "xterm-256color", "truecolor", pcore.PROMPT_VERSION, cwd + ""],
-        alias_keys: ["ll", "la"],
-        alias_vals: ["ls -la", "ls -a"],
+        var_keys: vkeys,
+        var_vals: vvals,
+        alias_keys: akeys,
+        alias_vals: avals,
         func_names: []string{},
         func_bodies: []string{},
         history_log: []string{},
@@ -75,6 +92,17 @@ pub fn (e &ShellEnv) get_var(key &string) string {
     }
     if plat.platform_is_hosted() {
         << os.getenv(*key + "")
+    }
+    << ""
+}
+
+pub fn (e &ShellEnv) home_dir() string {
+    h := e.get_var(&"HOME")
+    if h.len > 0 { << h }
+    up := e.get_var(&"USERPROFILE")
+    if up.len > 0 { << up }
+    if plat.platform_is_hosted() {
+        << plat.platform_home_dir()
     }
     << ""
 }
@@ -170,8 +198,9 @@ pub fn (e &ShellEnv) is_known_command(name &string) bool {
 
 pub fn (e &ShellEnv) welcome_banner() string {
     esc := pcore.esc()
+    pal_key := pcore.sel_s(xu_target_os() == plat.PLAT_MACOS, "Cmd+Shift+P", "Ctrl+Shift+P")
     $b := esc + "[1;38;2;255;56;92m令台 Prompt" + esc + "[0m " + esc + "[38;2;148;163;184mv" + pcore.PROMPT_VERSION + "  ·  VT500 · SIMD · OSC 133" + esc + "[0m\r\n"
-    b = b + esc + "[38;2;148;163;184m输入 " + esc + "[38;2;56;189;248mhelp" + esc + "[38;2;148;163;184m 查看命令  ·  " + esc + "[38;2;56;189;248mui" + esc + "[38;2;148;163;184m 定制界面  ·  " + esc + "[38;2;56;189;248mCmd+Shift+P" + esc + "[38;2;148;163;184m 面板" + esc + "[0m\r\n"
+    b = b + esc + "[38;2;148;163;184m输入 " + esc + "[38;2;56;189;248mhelp" + esc + "[38;2;148;163;184m 查看命令  ·  " + esc + "[38;2;56;189;248mui" + esc + "[38;2;148;163;184m 定制界面  ·  " + esc + "[38;2;56;189;248m" + pal_key + esc + "[38;2;148;163;184m 面板" + esc + "[0m\r\n"
     << b
 }
 
@@ -338,6 +367,13 @@ fn (e $&ShellEnv) try_eval_control_flow(stmt &string, crlf bool, handled $&bool)
     << ShellResult{output: "", exit_code: 0, should_exit: false}
 }
 
+fn resolve_redir_path(cwd &string, target &string) string {
+    if xu_target_os() == plat.PLAT_WINDOWS && *target == "/dev/null" {
+        << "NUL"
+    }
+    << normalize_dir_path(cwd, target)
+}
+
 fn (e $&ShellEnv) exec_simple_stage(sc &SimpleCmd, stdin_in &string, crlf bool) StageExecOut {
     nl := pcore.sel_s(crlf, "\r\n", "\n")
     // Pure variable assignment statement (`FOO=bar`)
@@ -352,7 +388,7 @@ fn (e $&ShellEnv) exec_simple_stage(sc &SimpleCmd, stdin_in &string, crlf bool) 
     $eff_stdin := *stdin_in + ""
     for ri in 0:sc.redirs.len {
         if sc.redirs[ri].kind == TOK_REDIR_IN {
-            fp := normalize_dir_path(&e.cwd, &sc.redirs[ri].target)
+            fp := resolve_redir_path(&e.cwd, &sc.redirs[ri].target)
             sentinel := "__REDIR_IN_ERR__"
             data := plat.try_read(fp, sentinel + "")
             if data == sentinel {
@@ -441,7 +477,7 @@ fn (e $&ShellEnv) exec_simple_stage(sc &SimpleCmd, stdin_in &string, crlf bool) 
             res.stdout_s = res.stdout_s + res.stderr_s
             res.stderr_s = ""
         } else if rd.kind == TOK_REDIR_OUT || rd.kind == TOK_REDIR_APP {
-            fp := normalize_dir_path(&e.cwd, &rd.target)
+            fp := resolve_redir_path(&e.cwd, &rd.target)
             clean_out := pcore.sel_s(crlf, strings.replace_all(&res.stdout_s, "\r\n", "\n"), res.stdout_s + "")
             if !shell_fs_write(&fp, &clean_out, rd.kind == TOK_REDIR_APP) {
                 res.stderr_s = res.stderr_s + "xush: cannot write to " + rd.target + nl
@@ -450,7 +486,7 @@ fn (e $&ShellEnv) exec_simple_stage(sc &SimpleCmd, stdin_in &string, crlf bool) 
                 res.stdout_s = ""
             }
         } else if rd.kind == TOK_REDIR_ERR || rd.kind == TOK_REDIR_ERR_APP {
-            fp := normalize_dir_path(&e.cwd, &rd.target)
+            fp := resolve_redir_path(&e.cwd, &rd.target)
             clean_err := pcore.sel_s(crlf, strings.replace_all(&res.stderr_s, "\r\n", "\n"), res.stderr_s + "")
             if !shell_fs_write(&fp, &clean_err, rd.kind == TOK_REDIR_ERR_APP) {
                 res.exit_code = 1

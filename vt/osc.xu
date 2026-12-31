@@ -134,21 +134,55 @@ fn osc_percent_decode(raw &string) string {
     << out
 }
 
+fn osc_is_ascii_alpha(b int) bool {
+    << (b >= 65 && b <= 90) || (b >= 97 && b <= 122)
+}
+
+fn osc_normalize_win_cwd(raw &string) string {
+    $p := *raw + ""
+    if raw.len >= 3 && (raw[0] & 255) == 47 && osc_is_ascii_alpha(raw[1] & 255) && (raw[2] & 255) == 58 {
+        p = (*raw)[1 : raw.len]
+    }
+    if p.len >= 2 && osc_is_ascii_alpha(p[0] & 255) && (p[1] & 255) == 58 {
+        want_sep := pcore.sel_i(xu_target_os() == 2, 92, 47)
+        $norm := ""
+        for i in 0:p.len {
+            b := p[i] & 255
+            if b == 47 || b == 92 { norm.push_byte(want_sep) } else { norm.push_byte(b) }
+        }
+        << norm
+    }
+    << p
+}
+
 fn osc_parse_file_uri_cwd(uri &string) string {
     t := strings.trim_space(uri)
     low := pcore.to_lower_ascii(&t)
     if !pcore.starts_with(&low, "file://") {
-        if pcore.starts_with(&t, "/") {
-            << osc_sanitize_text(&t, 512)
+        if pcore.starts_with(&t, "/") || (t.len >= 2 && osc_is_ascii_alpha(t[0] & 255) && (t[1] & 255) == 58) {
+            norm := osc_normalize_win_cwd(&t)
+            << osc_sanitize_text(&norm, 512)
         }
         << ""
     }
     rest := t[7:t.len]
-    sl := pcore.index_of_byte(&rest, 47, 0)
-    if sl < 0 { << "/" }
-    raw_path := rest[sl:rest.len]
-    decoded := osc_percent_decode(&raw_path)
-    << osc_sanitize_text(&decoded, 512)
+    // Handle malformed Windows OSC 7 like file://localhostC:\Users\nouo
+    for i in 0:rest.len {
+        b := rest[i] & 255
+        if b == 47 {
+            raw_path := rest[i : rest.len]
+            decoded := osc_percent_decode(&raw_path)
+            norm := osc_normalize_win_cwd(&decoded)
+            << osc_sanitize_text(&norm, 512)
+        }
+        if b == 58 && i > 0 && osc_is_ascii_alpha(rest[i - 1] & 255) && i + 1 < rest.len && ((rest[i + 1] & 255) == 92 || (rest[i + 1] & 255) == 47) {
+            raw_path := rest[i - 1 : rest.len]
+            decoded := osc_percent_decode(&raw_path)
+            norm := osc_normalize_win_cwd(&decoded)
+            << osc_sanitize_text(&norm, 512)
+        }
+    }
+    << "/"
 }
 
 // Parse XTerm OSC 10/11/12 color specs: `#RRGGBB` or `rgb:RR/GG/BB` or `rgb:RRRR/GGGG/BBBB`.

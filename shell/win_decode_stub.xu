@@ -1,0 +1,6 @@
+@prompt/shell
+$!windows
+
+pub fn win_decode_console_output(raw &string) string {
+    << *raw + ""
+}

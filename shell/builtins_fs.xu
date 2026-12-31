@@ -379,7 +379,7 @@ pub fn (e $&ShellEnv) try_exec_fs_builtin(words &[]string, stdin_s &string, nl &
                 exit_code = 1
                 ->
             }
-            treat_as_dir := !dir_as_file && (ent.is_dir || (ent.is_symlink && ent.target_is_dir && (!long_fmt || pcore.ends_with(&raw_t, "/"))))
+            treat_as_dir := !dir_as_file && (ent.is_dir || (ent.is_symlink && ent.target_is_dir && (!long_fmt || pcore.ends_with(&raw_t, "/") || pcore.ends_with(&raw_t, "\\"))))
             if treat_as_dir {
                 dir_paths.push(full_p)
                 dir_labels.push(raw_t)
@@ -643,11 +643,12 @@ pub fn (e $&ShellEnv) try_exec_fs_builtin(words &[]string, stdin_s &string, nl &
         if shell_fs_is_dir(&dst_p) {
             $base := words[1]
             for bi in 0:words[1].len {
-                if (words[1][bi] & 255) == 47 && bi + 1 < words[1].len {
+                bb := words[1][bi] & 255
+                if (bb == 47 || bb == 92) && bi + 1 < words[1].len {
                     base = words[1][bi + 1 : words[1].len]
                 }
             }
-            dst_p = pcore.sel_s(dst_p == "/", "/" + base, dst_p + "/" + base)
+            dst_p = join_dir_child(&dst_p, &base)
         }
         if cmd == "mv" && shell_fs_rename(&src_p, &dst_p) {
             << StageExecOut{stdout_s: "", stderr_s: "", exit_code: 0, should_exit: false}

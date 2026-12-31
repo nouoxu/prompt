@@ -1,0 +1,114 @@
+@prompt/shell
+$windows
+
+#ffi
+
+const CP_OEMCP = 1
+const CP_UTF8 = 65001
+
+extern "C" link "kernel32" {
+    fn c_mb_to_wc(cp u32, flags u32, src c_ptr, src_len c_int, dst c_ptr, dst_len c_int) c_int = "MultiByteToWideChar"
+    fn c_wc_to_mb(cp u32, flags u32, src c_ptr, src_len c_int, dst c_ptr, dst_len c_int, def_ch c_ptr, used_def c_ptr) c_int = "WideCharToMultiByte"
+}
+
+fn is_valid_utf8_or_binary(s &string) bool {
+    n := s.len
+    if n == 0 { << true }
+    $valid := true
+    $i := 0
+    while i < n {
+        b0 := (*s)[i] & 255
+        if b0 == 0 {
+            << true
+        }
+        if b0 < 0x80 {
+            i += 1
+        } else if !valid {
+            i += 1
+        } else if (b0 & 0xE0) == 0xC0 {
+            if b0 >= 0xC2 && i + 1 < n {
+                b1 := (*s)[i + 1] & 255
+                if b1 == 0 { << true }
+                if (b1 & 0xC0) == 0x80 {
+                    i += 2
+                    ->
+                }
+            }
+            valid = false
+            i += 1
+        } else if (b0 & 0xF0) == 0xE0 {
+            if i + 2 < n {
+                b1 := (*s)[i + 1] & 255
+                b2 := (*s)[i + 2] & 255
+                if b1 == 0 || b2 == 0 { << true }
+                if (b1 & 0xC0) == 0x80 && (b2 & 0xC0) == 0x80 &&
+                   !(b0 == 0xE0 && b1 < 0xA0) && !(b0 == 0xED && b1 >= 0xA0) {
+                    i += 3
+                    ->
+                }
+            }
+            valid = false
+            i += 1
+        } else if (b0 & 0xF8) == 0xF0 {
+            if i + 3 < n {
+                b1 := (*s)[i + 1] & 255
+                b2 := (*s)[i + 2] & 255
+                b3 := (*s)[i + 3] & 255
+                if b1 == 0 || b2 == 0 || b3 == 0 { << true }
+                if (b1 & 0xC0) == 0x80 && (b2 & 0xC0) == 0x80 && (b3 & 0xC0) == 0x80 &&
+                   !(b0 == 0xF0 && b1 < 0x90) && !(b0 > 0xF4 || (b0 == 0xF4 && b1 >= 0x90)) {
+                    i += 4
+                    ->
+                }
+            }
+            valid = false
+            i += 1
+        } else {
+            valid = false
+            i += 1
+        }
+    }
+    << valid
+}
+
+pub fn win_decode_console_output(raw &string) string {
+    if is_valid_utf8_or_binary(raw) {
+        << *raw + ""
+    }
+    unsafe {
+        src_p := ffi.str_ptr(raw)
+        src_n := i32(raw.len)
+        wlen := int(c_mb_to_wc(u32(CP_OEMCP), u32(0), src_p, src_n, ffi.null(), i32(0)))
+        if wlen <= 0 {
+            << *raw + ""
+        }
+        wbuf := ffi.malloc(wlen * 2)
+        if ffi.is_null(wbuf) {
+            << *raw + ""
+        }
+        got_w := int(c_mb_to_wc(u32(CP_OEMCP), u32(0), src_p, src_n, wbuf, i32(wlen)))
+        if got_w <= 0 {
+            ffi.free(wbuf)
+            << *raw + ""
+        }
+        u8len := int(c_wc_to_mb(u32(CP_UTF8), u32(0), wbuf, i32(got_w), ffi.null(), i32(0), ffi.null(), ffi.null()))
+        if u8len <= 0 {
+            ffi.free(wbuf)
+            << *raw + ""
+        }
+        u8buf := ffi.malloc(u8len)
+        if ffi.is_null(u8buf) {
+            ffi.free(wbuf)
+            << *raw + ""
+        }
+        got_u8 := int(c_wc_to_mb(u32(CP_UTF8), u32(0), wbuf, i32(got_w), u8buf, i32(u8len), ffi.null(), ffi.null()))
+        ffi.free(wbuf)
+        if got_u8 <= 0 {
+            ffi.free(u8buf)
+            << *raw + ""
+        }
+        out := ffi.string_n(u8buf, got_u8)
+        ffi.free(u8buf)
+        << out
+    }
+}

@@ -18,8 +18,8 @@ const PROC_THREAD_ATTRIBUTE_PSEUDOCONSOLE = 0x00020016
 extern "C" link "kernel32" {
     fn c_create_pipe(h_read c_ptr, h_write c_ptr, sec c_ptr, size u32) c_int = "CreatePipe"
     fn c_set_handle_info(h c_ptr, mask u32, flags u32) c_int = "SetHandleInformation"
-    fn c_set_env_var_a(name c_ptr, val c_ptr) c_int = "SetEnvironmentVariableA"
-    fn c_create_process_a(
+    fn c_set_env_var_w(name c_ptr, val c_ptr) c_int = "SetEnvironmentVariableW"
+    fn c_create_process_w(
         app c_ptr,
         cmdline c_ptr,
         proc_attr c_ptr,
@@ -30,7 +30,7 @@ extern "C" link "kernel32" {
         cwd c_ptr,
         startup c_ptr,
         proc_info c_ptr
-    ) c_int = "CreateProcessA"
+    ) c_int = "CreateProcessW"
     fn c_create_pseudo_console(size u32, h_in c_ptr, h_out c_ptr, flags u32, phpc c_ptr) i32 = "CreatePseudoConsole"
     fn c_resize_pseudo_console(hpc c_ptr, size u32) i32 = "ResizePseudoConsole"
     fn c_close_pseudo_console(hpc c_ptr) = "ClosePseudoConsole"
@@ -95,14 +95,88 @@ unsafe fn win_has_conpty_api() bool {
        !ffi.is_null(ffi.dlsym_default(&"UpdateProcThreadAttribute"))
 }
 
-unsafe fn win_set_env_kv(k string, v string) {
-    ck := ffi.cstring(&k)
-    cv := ffi.cstring(&v)
-    if !ffi.is_null(ck) && !ffi.is_null(cv) {
-        _ := c_set_env_var_a(ck, cv)
+unsafe fn win_put_utf16_le(buf c_ptr, idx int, u int) {
+    ffi.write_u8(buf, idx * 2, u8(u & 255))
+    ffi.write_u8(buf, idx * 2 + 1, u8((u >> 8) & 255))
+}
+
+unsafe fn win_utf8_to_utf16_z(s &string) c_ptr {
+    n := s.len
+    buf := ffi.calloc((n + 2) * 2)
+    if ffi.is_null(buf) { << buf }
+    $i := 0
+    $o := 0
+    while i < n {
+        b0 := (*s)[i] & 255
+        if b0 < 128 {
+            win_put_utf16_le(buf, o, b0)
+            o += 1
+            i += 1
+        } else if (b0 & 0xE0) == 0xC0 && i + 1 < n {
+            b1 := (*s)[i + 1] & 255
+            if (b1 & 0xC0) == 0x80 {
+                cp := ((b0 & 0x1F) << 6) | (b1 & 0x3F)
+                if cp >= 0x80 {
+                    win_put_utf16_le(buf, o, cp)
+                    o += 1
+                    i += 2
+                    ->
+                }
+            }
+            win_put_utf16_le(buf, o, 0xFFFD)
+            o += 1
+            i += 1
+        } else if (b0 & 0xF0) == 0xE0 && i + 2 < n {
+            b1 := (*s)[i + 1] & 255
+            b2 := (*s)[i + 2] & 255
+            if (b1 & 0xC0) == 0x80 && (b2 & 0xC0) == 0x80 {
+                cp := ((b0 & 0x0F) << 12) | ((b1 & 0x3F) << 6) | (b2 & 0x3F)
+                if cp >= 0x800 && !(cp >= 0xD800 && cp <= 0xDFFF) {
+                    win_put_utf16_le(buf, o, cp)
+                    o += 1
+                    i += 3
+                    ->
+                }
+            }
+            win_put_utf16_le(buf, o, 0xFFFD)
+            o += 1
+            i += 1
+        } else if (b0 & 0xF8) == 0xF0 && i + 3 < n {
+            b1 := (*s)[i + 1] & 255
+            b2 := (*s)[i + 2] & 255
+            b3 := (*s)[i + 3] & 255
+            if (b1 & 0xC0) == 0x80 && (b2 & 0xC0) == 0x80 && (b3 & 0xC0) == 0x80 {
+                cp := ((b0 & 0x07) << 18) | ((b1 & 0x3F) << 12) | ((b2 & 0x3F) << 6) | (b3 & 0x3F)
+                if cp >= 0x10000 && cp <= 0x10FFFF {
+                    u := cp - 0x10000
+                    win_put_utf16_le(buf, o, 0xD800 + (u >> 10))
+                    win_put_utf16_le(buf, o + 1, 0xDC00 + (u & 0x3FF))
+                    o += 2
+                    i += 4
+                    ->
+                }
+            }
+            win_put_utf16_le(buf, o, 0xFFFD)
+            o += 1
+            i += 1
+        } else {
+            win_put_utf16_le(buf, o, 0xFFFD)
+            o += 1
+            i += 1
+        }
     }
-    if !ffi.is_null(ck) { ffi.free(ck) }
-    if !ffi.is_null(cv) { ffi.free(cv) }
+    win_put_utf16_le(buf, o, 0)
+    << buf
+}
+
+unsafe fn win_set_env_kv(k string, v string) {
+    wk := win_utf8_to_utf16_z(&k)
+    wv := win_utf8_to_utf16_z(&v)
+    if !ffi.is_null(wk) && !ffi.is_null(wv) {
+        _ := c_set_env_var_w(wk, wv)
+    }
+    if !ffi.is_null(wk) { ffi.free(wk) }
+    if !ffi.is_null(wv) { ffi.free(wv) }
 }
 
 unsafe fn win_apply_term_env(env_kv &[]string) {
@@ -169,13 +243,13 @@ unsafe fn spawn_via_conpty(
         << false
     }
 
-    // STARTUPINFOEXA (112 bytes on 64-bit Windows): 104-byte STARTUPINFOA + lpAttributeList at offset 104
+    // STARTUPINFOEXW (112 bytes on 64-bit Windows): 104-byte STARTUPINFOW + lpAttributeList at offset 104
     si_ex := ffi.calloc(112)
     ffi.write_u32(si_ex, 0, u32(112))
     ffi.write_ptr(si_ex, 104, attr_list)
     pi := ffi.calloc(24)
 
-    rc := int(c_create_process_a(
+    rc := int(c_create_process_w(
         ffi.null(),
         c_cmd,
         ffi.null(),
@@ -265,22 +339,28 @@ pub fn native_pty_spawn(
 
         win_apply_term_env(env_kv)
 
+        prog_low := pcore.to_lower_ascii(prog)
         $cmdline := "\"" + *prog + "\""
+        if pcore.ends_with(&prog_low, ".bat") || pcore.ends_with(&prog_low, ".cmd") {
+            $comspec := os.getenv("COMSPEC")
+            if comspec.len == 0 { comspec = "cmd.exe" }
+            cmdline = "\"" + comspec + "\" /d /c \"" + *prog + "\""
+        }
         for ai in 0:args.len {
             cmdline = cmdline + " \"" + args[ai] + "\""
         }
-        c_cmd := ffi.cstring(&cmdline)
-        $c_cwd := ffi.null()
-        if cwd.len > 0 { c_cwd = ffi.cstring(cwd) }
+        w_cmd := win_utf8_to_utf16_z(&cmdline)
+        $w_cwd := ffi.null()
+        if cwd.len > 0 { w_cwd = win_utf8_to_utf16_z(cwd) }
 
         // 1) Primary path: Windows 10 (1809+) / Windows 11 Native ConPTY (CreatePseudoConsole)
         $hpc := ffi.null()
         $h_proc := ffi.null()
         $pid := -1
         $mode := 2
-        $spawned := spawn_via_conpty(c_cmd, c_cwd, in_r, out_w, cols, rows, $&hpc, $&h_proc, $&pid)
+        $spawned := spawn_via_conpty(w_cmd, w_cwd, in_r, out_w, cols, rows, $&hpc, $&h_proc, $&pid)
 
-        // 2) Fallback path: Legacy anonymous pipe STARTUPINFOA if ConPTY is unavailable
+        // 2) Fallback path: Legacy anonymous pipe STARTUPINFOW if ConPTY is unavailable
         if !spawned {
             mode = 1
             si := ffi.calloc(104)
@@ -290,15 +370,15 @@ pub fn native_pty_spawn(
             ffi.write_ptr(si, 88, out_w)
             ffi.write_ptr(si, 96, out_w)
             pi := ffi.calloc(24)
-            rc := int(c_create_process_a(
+            rc := int(c_create_process_w(
                 ffi.null(),
-                c_cmd,
+                w_cmd,
                 ffi.null(),
                 ffi.null(),
                 i32(1),
                 u32(CREATE_NO_WINDOW),
                 ffi.null(),
-                c_cwd,
+                w_cwd,
                 si,
                 pi
             ))
@@ -313,8 +393,8 @@ pub fn native_pty_spawn(
             ffi.free(pi)
         }
 
-        ffi.free(c_cmd)
-        if !ffi.is_null(c_cwd) { ffi.free(c_cwd) }
+        if !ffi.is_null(w_cmd) { ffi.free(w_cmd) }
+        if !ffi.is_null(w_cwd) { ffi.free(w_cwd) }
         _ := c_close_handle(in_r)
         _ := c_close_handle(out_w)
 

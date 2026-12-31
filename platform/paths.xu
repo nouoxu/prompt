@@ -51,12 +51,23 @@ pub fn atomic_write_file(path string, data string) bool {
     << true
 }
 
+pub fn platform_home_dir() string {
+    if xu_target_os() == PLAT_XUOS { << "/tmp" }
+    h := os.home_dir()
+    if h.len > 0 { << h }
+    h1 := os.getenv("HOME")
+    if h1.len > 0 { << h1 }
+    h2 := os.getenv("USERPROFILE")
+    if h2.len > 0 { << h2 }
+    << ""
+}
+
 pub fn platform_data_dir() string {
     os_id := xu_target_os()
     if os_id == PLAT_XUOS { << "/tmp" }
     ov := strings.trim_space(&os.getenv("PROMPT_CONFIG_DIR"))
     if ov.len > 0 { << ov }
-    home := os.getenv("HOME")
+    home := platform_home_dir()
     if os_id == PLAT_MACOS {
         if home.len > 0 { << home + "/Library/Application Support/Prompt" }
         << "/tmp/prompt"
@@ -206,8 +217,7 @@ pub fn platform_expand_path(raw &string) string {
     t := strings.trim_space(raw)
     if t.len == 0 || xu_target_os() == PLAT_XUOS { << t }
     if t == "~" || pcore.starts_with(&t, "~/") || pcore.starts_with(&t, "~\\") {
-        $home := os.getenv("HOME")
-        if home.len == 0 { home = os.getenv("USERPROFILE") }
+        home := platform_home_dir()
         if home.len > 0 {
             if t.len == 1 { << home }
             << home + t[1 : t.len]
@@ -242,10 +252,8 @@ pub fn platform_initial_cwd() string {
     if xu_target_os() == PLAT_XUOS { << "/tmp" }
     pwd := os.getenv("PWD")
     if pwd.len > 0 && pwd != "/" { << pwd }
-    home := os.getenv("HOME")
+    home := platform_home_dir()
     if home.len > 0 { << home }
-    uprof := os.getenv("USERPROFILE")
-    if uprof.len > 0 { << uprof }
     << "/tmp"
 }
 

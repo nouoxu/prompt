@@ -36,6 +36,18 @@ pub fn statusbar_pill_at(win_w int, px int) int {
     << -1
 }
 
+fn is_tab_path_sep(b int) bool {
+    << b == 47 || b == 92
+}
+
+fn is_tab_win_drive_root(s &string) bool {
+    if s.len < 2 || (s[1] & 255) != 58 { << false }
+    c0 := s[0] & 255
+    is_alpha := (c0 >= 65 && c0 <= 90) || (c0 >= 97 && c0 <= 122)
+    if !is_alpha { << false }
+    << s.len == 2 || (s.len == 3 && is_tab_path_sep(s[2] & 255))
+}
+
 fn strip_prompt_title_and_slashes(raw_path &string) string {
     $s := *raw_path + ""
     if pcore.starts_with(&s, "令台 Prompt — ") {
@@ -43,7 +55,7 @@ fn strip_prompt_title_and_slashes(raw_path &string) string {
     } else if pcore.starts_with(&s, "Prompt — ") {
         s = s[11 : s.len]
     }
-    while s.len > 1 && (s[s.len - 1] & 255) == 47 {
+    while s.len > 1 && is_tab_path_sep(s[s.len - 1] & 255) && !is_tab_win_drive_root(&s) {
         s = s[0 : s.len - 1]
     }
     << s
@@ -51,10 +63,10 @@ fn strip_prompt_title_and_slashes(raw_path &string) string {
 
 fn path_basename_for_tab(raw_path &string) string {
     s := strip_prompt_title_and_slashes(raw_path)
-    if s.len == 0 || s == "/" || s == "~" { << s }
+    if s.len == 0 || s == "/" || s == "\\" || s == "~" || is_tab_win_drive_root(&s) { << s }
     $last_sl := -1
     for i in 0:s.len {
-        if (s[i] & 255) == 47 { last_sl = i }
+        if is_tab_path_sep(s[i] & 255) { last_sl = i }
     }
     if last_sl < 0 { << s }
     if last_sl == 0 && s.len > 1 { << s[1 : s.len] }
@@ -63,15 +75,15 @@ fn path_basename_for_tab(raw_path &string) string {
 
 fn path_parent_and_base_for_tab(raw_path &string) string {
     s := strip_prompt_title_and_slashes(raw_path)
-    if s.len == 0 || s == "/" || s == "~" { << s }
+    if s.len == 0 || s == "/" || s == "\\" || s == "~" || is_tab_win_drive_root(&s) { << s }
     $last_sl := -1
     for i in 0:s.len {
-        if (s[i] & 255) == 47 { last_sl = i }
+        if is_tab_path_sep(s[i] & 255) { last_sl = i }
     }
     if last_sl <= 0 { << path_basename_for_tab(&s) }
     $prev_sl := -1
     for i in 0:last_sl {
-        if (s[i] & 255) == 47 { prev_sl = i }
+        if is_tab_path_sep(s[i] & 255) { prev_sl = i }
     }
     if prev_sl < 0 { << s }
     << s[prev_sl + 1 : s.len]
@@ -443,15 +455,13 @@ pub fn (a $&PromptApp) render(raster $&plat.SwRaster, fonts $&prend.FontContext)
                 w1 := fonts.ui_text_width(12.5, &p1)
                 w2 := fonts.ui_text_width(12.0, &p2)
                 tot_w := w1 + w2
-                tx := pcore.max_i(wc_left + 24, (a.width - tot_w) / 2)
-                _ := fonts.draw_ui_icon(raster, tx - 20, 7, 15, 24, 13.0, ICON_TERMINAL_BOX, a.theme.accent_rgb, 245)
+                tx := pcore.max_i(wc_left + 8, (a.width - tot_w) / 2)
                 nx := fonts.draw_ui_text(raster, tx, ty_w, 12.5, a.theme.fg_rgb, 255, true, &p1, wc_left + 2, 2, a.width - 232, pcore.TITLEBAR_H - 2)
                 ty_p2 := fonts.ui_box_text_y(0, pcore.TITLEBAR_H, 12.0)
                 _ := fonts.draw_ui_text(raster, nx, ty_p2, 12.0, a.theme.muted_rgb, 235, false, &p2, nx, 2, a.width - 232, pcore.TITLEBAR_H - 2)
             } else {
                 tw := fonts.ui_text_width(12.5, &win_title)
-                tx := pcore.max_i(wc_left + 24, (a.width - tw) / 2)
-                _ := fonts.draw_ui_icon(raster, tx - 20, 7, 15, 24, 13.0, ICON_TERMINAL_BOX, a.theme.accent_rgb, 245)
+                tx := pcore.max_i(wc_left + 8, (a.width - tw) / 2)
                 _ := fonts.draw_ui_text(raster, tx, ty_w, 12.5, a.theme.fg_rgb, 255, true, &win_title, wc_left + 2, 2, a.width - 232, pcore.TITLEBAR_H - 2)
             }
         }
