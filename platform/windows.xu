@@ -9,20 +9,26 @@ const PWH_HWND = 0
 const PWH_PREV = 8
 const PWH_GET_WR = 16
 const PWH_CALL = 24
+const PWH_HOTKEY_TRIG = 32
+const PWH_HOTKEY_REG = 40
 const PWH_SIZE = 64
 
 extern "C" {
     fn pw_get_active_win(fp c_ptr) c_ptr = dynamic
     fn pw_set_win_pos(fp c_ptr, hwnd c_ptr, after c_ptr, x c_int, y c_int, cx c_int, cy c_int, flags u32) i32 = dynamic
     fn pw_get_win_rect(fp c_ptr, hwnd c_ptr, rect c_ptr) i32 = dynamic
-    fn pw_sys_param_info(fp c_ptr, act u32, param u32, out_ptr c_ptr, ini u32) i32 = dynamic
-    fn pw_get_cursor_pos(fp c_ptr, pt c_ptr) i32 = dynamic
-    fn pw_get_async_key(fp c_ptr, vk c_int) i16 = dynamic
     fn pw_get_win_long(fp c_ptr, hwnd c_ptr, idx c_int) i64 = dynamic
     fn pw_set_win_long(fp c_ptr, hwnd c_ptr, idx c_int, new_val c_ptr) c_ptr = dynamic
     fn pw_call_win_proc(fp c_ptr, prev c_ptr, hwnd c_ptr, msg u32, wp u64, lp i64) i64 = dynamic
     fn pw_is_zoomed(fp c_ptr, hwnd c_ptr) i32 = dynamic
     fn pw_show_win(fp c_ptr, hwnd c_ptr, cmd c_int) i32 = dynamic
+    fn pw_reg_hotkey(fp c_ptr, hwnd c_ptr, id c_int, mods u32, vk u32) i32 = dynamic
+    fn pw_unreg_hotkey(fp c_ptr, hwnd c_ptr, id c_int) i32 = dynamic
+    fn pw_is_iconic(fp c_ptr, hwnd c_ptr) i32 = dynamic
+    fn pw_is_visible(fp c_ptr, hwnd c_ptr) i32 = dynamic
+    fn pw_get_fg_win(fp c_ptr) c_ptr = dynamic
+    fn pw_set_fg_win(fp c_ptr, hwnd c_ptr) i32 = dynamic
+    fn pw_bring_top(fp c_ptr, hwnd c_ptr) i32 = dynamic
 }
 
 fn pw_lp_low_i16(lp i64) int {
@@ -41,6 +47,10 @@ fn pw_nchittest_wndproc(hwnd c_ptr, msg u32, wp u64, lp i64) i64 {
     unsafe {
         b := ffi.process_slot_get_or_alloc(&KEY_PROMPT_WIN_HOOK, PWH_SIZE)
         if !ffi.is_null(b) {
+            if int(msg) == 0x0312 && wp == u64(1) {
+                ffi.write_i64(b, PWH_HOTKEY_TRIG, 1)
+                << 0
+            }
             if int(msg) == 0x0084 {
                 wr_fn := ffi.read_ptr(b, PWH_GET_WR)
                 if !ffi.is_null(wr_fn) {
@@ -228,76 +238,131 @@ pub fn host_native_window_level() int {
     << 0
 }
 
-pub fn host_native_mouse_left_down() bool {
-    unsafe {
-        u32d := ffi.dlopen(&"user32.dll")
-        if ffi.is_null(u32d) { << false }
-        p_key := ffi.dlsym(u32d, &"GetAsyncKeyState")
-        if ffi.is_null(p_key) { << false }
-        st := pw_get_async_key(p_key, i32(1))
-        << (int(st) & 0x8000) != 0
-    }
+fn pw_map_win_vk(key int) int {
+    k := pcore.sel_i(key >= 65 && key <= 90, key + 32, key)
+    if k >= 97 && k <= 122 { << k - 32 } // A-Z
+    if k >= 48 && k <= 57 { << k }       // 0-9
+    if k == 32 || k == 13 || k == 9 || k == 27 { << k }
+    if k == 8 || k == 127 { << 0x08 }
+    if k == 96 { << 0xC0 }
+    if k == 45 { << 0xBD }
+    if k == 61 || k == 43 { << 0xBB }
+    if k == 91 { << 0xDB }
+    if k == 93 { << 0xDD }
+    if k == 92 { << 0xDC }
+    if k == 59 { << 0xBA }
+    if k == 39 { << 0xDE }
+    if k == 44 { << 0xBC }
+    if k == 46 { << 0xBE }
+    if k == 47 { << 0xBF }
+    if k >= pcore.KEY_F1 && k <= pcore.KEY_F12 { << 0x70 + (k - pcore.KEY_F1) }
+    if k == pcore.KEY_UP { << 0x26 }
+    if k == pcore.KEY_DOWN { << 0x28 }
+    if k == pcore.KEY_LEFT { << 0x25 }
+    if k == pcore.KEY_RIGHT { << 0x27 }
+    if k == pcore.KEY_HOME { << 0x24 }
+    if k == pcore.KEY_END { << 0x23 }
+    if k == pcore.KEY_PGUP { << 0x21 }
+    if k == pcore.KEY_PGDN { << 0x22 }
+    if k == pcore.KEY_DEL { << 0x2E }
+    << -1
 }
 
-pub fn host_native_query_geometry(out_win $&pcore.WindowRect, out_vis $&pcore.WindowRect, out_mx $&int, out_my $&int, out_bottom_up $&bool) bool {
+pub fn host_native_unregister_global_hotkey() {
     unsafe {
-        u32d := ffi.dlopen(&"user32.dll")
-        if ffi.is_null(u32d) { << false }
-        p_act := ffi.dlsym(u32d, &"GetActiveWindow")
-        p_wr := ffi.dlsym(u32d, &"GetWindowRect")
-        p_spi := ffi.dlsym(u32d, &"SystemParametersInfoW")
-        p_cp := ffi.dlsym(u32d, &"GetCursorPos")
-        if ffi.is_null(p_act) || ffi.is_null(p_wr) || ffi.is_null(p_spi) { << false }
-        hwnd := pw_get_active_win(p_act)
-        if ffi.is_null(hwnd) { << false }
-        buf := ffi.calloc(32)
-        if ffi.is_null(buf) { << false }
-        ok1 := pw_get_win_rect(p_wr, hwnd, buf) != i32(0)
-        // SPI_GETWORKAREA = 0x0030
-        ok2 := pw_sys_param_info(p_spi, u32(0x0030), u32(0), ffi.offset(buf, 16), u32(0)) != i32(0)
-        $ok := false
-        if ok1 && ok2 {
-            wx := pw_read_i32(buf, 0)
-            wy := pw_read_i32(buf, 4)
-            wr := pw_read_i32(buf, 8)
-            wb := pw_read_i32(buf, 12)
-            vx := pw_read_i32(buf, 16)
-            vy := pw_read_i32(buf, 20)
-            vr := pw_read_i32(buf, 24)
-            vb := pw_read_i32(buf, 28)
-            out_win.x = wx
-            out_win.y = wy
-            out_win.w = wr - wx
-            out_win.h = wb - wy
-            out_vis.x = vx
-            out_vis.y = vy
-            out_vis.w = vr - vx
-            out_vis.h = vb - vy
-            *out_bottom_up = false
-            if !ffi.is_null(p_cp) {
-                if pw_get_cursor_pos(p_cp, buf) != i32(0) {
-                    *out_mx = pw_read_i32(buf, 0)
-                    *out_my = pw_read_i32(buf, 4)
+        b := ffi.process_slot_get(&KEY_PROMPT_WIN_HOOK)
+        if ffi.is_null(b) { << }
+        if ffi.read_i64(b, PWH_HOTKEY_REG) != 0 {
+            hwnd := ffi.read_ptr(b, PWH_HWND)
+            u32d := ffi.dlopen(&"user32.dll")
+            if !ffi.is_null(u32d) && !ffi.is_null(hwnd) {
+                p_unreg := ffi.dlsym(u32d, &"UnregisterHotKey")
+                if !ffi.is_null(p_unreg) {
+                    _ := pw_unreg_hotkey(p_unreg, hwnd, i32(1))
                 }
             }
-            ok = out_vis.w > 0 && out_vis.h > 0
+            ffi.write_i64(b, PWH_HOTKEY_REG, 0)
         }
-        ffi.free(buf)
-        << ok
+        ffi.write_i64(b, PWH_HOTKEY_TRIG, 0)
     }
 }
 
-pub fn host_native_set_window_rect(r pcore.WindowRect) bool {
-    if r.w <= 0 || r.h <= 0 { << false }
+pub fn host_native_register_global_hotkey(mods int, key int) int {
+    host_native_unregister_global_hotkey()
+    vk := pw_map_win_vk(key)
+    if vk < 0 { << pcore.GLOBAL_HOTKEY_FAILED }
+    unsafe {
+        u32d := ffi.dlopen(&"user32.dll")
+        if ffi.is_null(u32d) { << pcore.GLOBAL_HOTKEY_UNSUPPORTED }
+        p_reg := ffi.dlsym(u32d, &"RegisterHotKey")
+        if ffi.is_null(p_reg) { << pcore.GLOBAL_HOTKEY_UNSUPPORTED }
+        b := ffi.process_slot_get_or_alloc(&KEY_PROMPT_WIN_HOOK, PWH_SIZE)
+        if ffi.is_null(b) { << pcore.GLOBAL_HOTKEY_FAILED }
+        $hwnd := ffi.read_ptr(b, PWH_HWND)
+        if ffi.is_null(hwnd) {
+            p_act := ffi.dlsym(u32d, &"GetActiveWindow")
+            if !ffi.is_null(p_act) { hwnd = pw_get_active_win(p_act) }
+        }
+        if ffi.is_null(hwnd) { << pcore.GLOBAL_HOTKEY_FAILED }
+        $wm := u32(0x4000) // MOD_NOREPEAT
+        if (mods & pcore.MOD_ALT) != 0 { wm = wm | u32(1) }
+        if (mods & pcore.MOD_CTRL) != 0 { wm = wm | u32(2) }
+        if (mods & pcore.MOD_SHIFT) != 0 { wm = wm | u32(4) }
+        if (mods & pcore.MOD_CMD) != 0 { wm = wm | u32(8) }
+        ffi.write_i64(b, PWH_HOTKEY_TRIG, 0)
+        if pw_reg_hotkey(p_reg, hwnd, i32(1), wm, u32(vk)) != i32(0) {
+            ffi.write_i64(b, PWH_HOTKEY_REG, 1)
+            << pcore.GLOBAL_HOTKEY_ACTIVE
+        }
+    }
+    << pcore.GLOBAL_HOTKEY_FAILED
+}
+
+pub fn host_native_poll_global_hotkey() bool {
+    unsafe {
+        b := ffi.process_slot_get(&KEY_PROMPT_WIN_HOOK)
+        if ffi.is_null(b) { << false }
+        if ffi.read_i64(b, PWH_HOTKEY_TRIG) != 0 {
+            ffi.write_i64(b, PWH_HOTKEY_TRIG, 0)
+            << true
+        }
+    }
+    << false
+}
+
+pub fn host_native_toggle_summon_window() bool {
     unsafe {
         u32d := ffi.dlopen(&"user32.dll")
         if ffi.is_null(u32d) { << false }
-        p_act := ffi.dlsym(u32d, &"GetActiveWindow")
-        p_pos := ffi.dlsym(u32d, &"SetWindowPos")
-        if ffi.is_null(p_act) || ffi.is_null(p_pos) { << false }
-        hwnd := pw_get_active_win(p_act)
+        b := ffi.process_slot_get(&KEY_PROMPT_WIN_HOOK)
+        $hwnd := ffi.null()
+        if !ffi.is_null(b) { hwnd = ffi.read_ptr(b, PWH_HWND) }
+        if ffi.is_null(hwnd) {
+            p_act := ffi.dlsym(u32d, &"GetActiveWindow")
+            if !ffi.is_null(p_act) { hwnd = pw_get_active_win(p_act) }
+        }
         if ffi.is_null(hwnd) { << false }
-        // SWP_NOZORDER (0x4) | SWP_NOACTIVATE (0x10)
-        << pw_set_win_pos(p_pos, hwnd, ffi.null(), i32(r.x), i32(r.y), i32(r.w), i32(r.h), u32(0x0014)) != i32(0)
+        p_sw := ffi.dlsym(u32d, &"ShowWindow")
+        p_ic := ffi.dlsym(u32d, &"IsIconic")
+        p_vis := ffi.dlsym(u32d, &"IsWindowVisible")
+        p_gfg := ffi.dlsym(u32d, &"GetForegroundWindow")
+        p_sfg := ffi.dlsym(u32d, &"SetForegroundWindow")
+        p_top := ffi.dlsym(u32d, &"BringWindowToTop")
+        if ffi.is_null(p_sw) || ffi.is_null(p_gfg) || ffi.is_null(p_sfg) { << false }
+        is_fg := pw_get_fg_win(p_gfg) == hwnd
+        is_min := !ffi.is_null(p_ic) && pw_is_iconic(p_ic, hwnd) != i32(0)
+        is_vis := ffi.is_null(p_vis) || pw_is_visible(p_vis, hwnd) != i32(0)
+        if is_fg && is_vis && !is_min {
+            _ := pw_show_win(p_sw, hwnd, i32(6)) // SW_MINIMIZE
+            << false
+        }
+        if is_min {
+            _ := pw_show_win(p_sw, hwnd, i32(9)) // SW_RESTORE
+        } else {
+            _ := pw_show_win(p_sw, hwnd, i32(5)) // SW_SHOW
+        }
+        if !ffi.is_null(p_top) { _ := pw_bring_top(p_top, hwnd) }
+        _ := pw_set_fg_win(p_sfg, hwnd)
+        << true
     }
 }

@@ -20,8 +20,7 @@ show_semantic_gutter = true
 # scrollbar_mode: auto | always | never
 scrollbar_mode = "auto"
 always_on_top = false
-magnetic_snap = true
-window_snap = "none"
+# global_hotkey = "opt+space"
 
 # Pane Spacing, Padding & Focus Highlight
 window_padding_x = 12
@@ -46,9 +45,18 @@ bracketed_paste_sanitize = true
 
 # Default Shell ("xush" built-in engine, "system" native OS shell via PTY, or explicit binary path) & Locale
 shell = "xush"
+# prompt_style: classic | powerline | minimal | twoline | custom
+prompt_style = "classic"
+# input_area_style: plain | tint | card | underline
+input_area_style = "tint"
+prompt_symbol = "❯"
+prompt_show_git = true
+prompt_show_duration = true
 show_welcome = true
 zle_syntax_highlight = true
 zle_autosuggest = true
+zle_history_substring = true
+xush_import_shell_history = true
 history_limit = 1000
 locale = "zh-CN"
 

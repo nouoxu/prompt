@@ -1,0 +1,115 @@
+@prompt/platform
+$xuos
+
+#core/arch
+#strings
+
+const XU_SYS_CLOCK_NOW      = 0x03000002u64
+const XU_SYS_POWER_CTRL     = 0x03000073u64
+const XU_SYS_EXEC_SUBAPP    = 0x03000075u64
+const XU_SYS_DIAG_RUN       = 0x03000076u64
+const XU_SYS_XAPP_LIST      = 0x03000077u64
+const XU_SYS_NET_TCP_CLOSE  = 0x03000079u64
+const XU_SYS_NET_TCP_READ   = 0x0300007Bu64
+const XU_SYS_NET_TCP_WRITE  = 0x0300007Cu64
+const XU_SYS_NET_TCP_HANDLE = 0x0300007Du64
+const XU_SYS_VFS_SYNC       = 0x0300008Au64
+const XU_SYS_VNODE_UNLINK   = 0x030000B4u64
+
+pub fn sys_native_clock_ns() u64 {
+    unsafe { << arch.syscall0(XU_SYS_CLOCK_NOW) }
+}
+
+pub fn sys_native_power_ctrl(op int) bool {
+    unsafe {
+        rc := arch.syscall1(XU_SYS_POWER_CTRL, u64(op))
+        << rc < 0xFFFFFFFFFFFFF000u64
+    }
+}
+
+pub fn sys_native_exec_subapp(cmdline &string) bool {
+    if cmdline.len <= 0 || cmdline.len > 255 { << false }
+    unsafe {
+        desc := cmdline as *raw u64
+        rc := arch.syscall2(XU_SYS_EXEC_SUBAPP, *desc, u64(cmdline.len))
+        << rc < 0xFFFFFFFFFFFFF000u64
+    }
+}
+
+pub fn sys_native_diag_run(diag_id int) bool {
+    unsafe {
+        rc := arch.syscall1(XU_SYS_DIAG_RUN, u64(diag_id))
+        << rc < 0xFFFFFFFFFFFFF000u64
+    }
+}
+
+pub fn sys_native_vfs_sync() bool {
+    unsafe {
+        rc := arch.syscall0(XU_SYS_VFS_SYNC)
+        << rc < 0xFFFFFFFFFFFFF000u64
+    }
+}
+
+pub fn sys_native_vnode_unlink(path &string) bool {
+    if path.len <= 0 || path.len > 255 { << false }
+    unsafe {
+        desc := path as *raw u64
+        rc := arch.syscall2(XU_SYS_VNODE_UNLINK, *desc, u64(path.len))
+        << rc < 0xFFFFFFFFFFFFF000u64
+    }
+}
+
+pub fn xapp_native_list() string {
+    z := " "
+    $buf := strings.repeat(&z, 4096)
+    $n := 0
+    unsafe {
+        desc := ($&buf) as *raw u64
+        rc := arch.syscall2(XU_SYS_XAPP_LIST, *desc, u64(4096))
+        if rc >= 0xFFFFFFFFFFFFF000u64 { << "" }
+        n = int(rc)
+    }
+    if n <= 0 || n > 4096 { << "" }
+    << buf[0:n]
+}
+
+pub fn net_native_tcp_close() bool {
+    unsafe {
+        rc := arch.syscall0(XU_SYS_NET_TCP_CLOSE)
+        << rc < 0xFFFFFFFFFFFFF000u64
+    }
+}
+
+pub fn net_native_tcp_read(max_bytes int, out $&string) int {
+    *out = ""
+    if max_bytes <= 0 { << 0 }
+    cap := max_bytes
+    z := " "
+    $buf := strings.repeat(&z, cap)
+    unsafe {
+        desc := ($&buf) as *raw u64
+        rc := arch.syscall2(XU_SYS_NET_TCP_READ, *desc, u64(cap))
+        if rc >= 0xFFFFFFFFFFFFF000u64 { << -4 }
+        n := int(rc)
+        if n > 0 && n <= cap { *out = buf[0:n] }
+        << n
+    }
+}
+
+pub fn net_native_tcp_write(data &string) int {
+    if data.len <= 0 { << 0 }
+    unsafe {
+        desc := data as *raw u64
+        rc := arch.syscall2(XU_SYS_NET_TCP_WRITE, *desc, u64(data.len))
+        if rc >= 0xFFFFFFFFFFFFF000u64 { << -4 }
+        << int(rc)
+    }
+}
+
+pub fn net_native_tcp_handle() int {
+    unsafe {
+        rc := arch.syscall0(XU_SYS_NET_TCP_HANDLE)
+        if rc >= 0xFFFFFFFFFFFFF000u64 { << -4 }
+        << int(rc)
+    }
+}

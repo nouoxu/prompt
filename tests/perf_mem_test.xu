@@ -190,22 +190,12 @@ fn test_modal_cache_release(s $&TestSuite) {
     app.prefs_open = true
     app.needs_full_redraw = true
     app.render($&raster, $&fonts)
-    s.check(app.prefs_ui.cache.valid && app.prefs_ui.cache.bg_rb.pixels.len > 4, "prefs modal populates WidgetRasterCache while open")
+    s.check(app.prefs_ui.cache.inner.valid && app.prefs_ui.cache.inner.bg_rb.pixels.len > 4, "prefs modal populates WidgetRasterCache while open")
 
     app.prefs_open = false
     app.needs_full_redraw = true
     app.render($&raster, $&fonts)
-    s.check(!app.prefs_ui.cache.valid && app.prefs_ui.cache.bg_rb.pixels.len <= 4 && app.prefs_ui.cache.last_xdf.len == 0, "closing prefs releases WidgetRasterCache buffers")
-
-    app.snap_menu_open = true
-    app.needs_full_redraw = true
-    app.render($&raster, $&fonts)
-    s.check(app.snap_ui.cache.valid && app.snap_ui.cache.bg_rb.pixels.len > 4, "snap popover populates WidgetRasterCache while open")
-
-    app.snap_menu_open = false
-    app.needs_full_redraw = true
-    app.render($&raster, $&fonts)
-    s.check(!app.snap_ui.cache.valid && app.snap_ui.cache.bg_rb.pixels.len <= 4 && app.snap_ui.cache.last_xdf.len == 0, "closing snap popover releases WidgetRasterCache buffers")
+    s.check(!app.prefs_ui.cache.inner.valid && app.prefs_ui.cache.inner.bg_rb.pixels.len <= 4 && app.prefs_ui.cache.inner.last_xdf.len == 0, "closing prefs releases WidgetRasterCache buffers")
 
     for ci in 0:app.panes.len { app.panes[ci].close_session() }
 }

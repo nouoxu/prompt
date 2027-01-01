@@ -1,0 +1,725 @@
+@prompt/shell
+
+pcore #prompt/core
+plat #prompt/platform
+#regexp
+#strings
+
+// Cross-platform pure-Xu text processing, JSON query, hashing, date/sleep, and path utilities.
+
+fn is_ignored_dir_name(name &string) bool {
+    << *name == ".git" || *name == "node_modules" || *name == "build" || *name == "target" || *name == ".hg" || *name == ".svn"
+}
+
+fn build_regex_expr(pat &string, fixed bool, icase bool, word_match bool) string {
+    $expr := *pat + ""
+    if fixed { expr = regexp.quote_meta(&expr) }
+    if word_match { expr = "\\b(?:" + expr + ")\\b" }
+    if icase { expr = "(?i)" + expr }
+    << expr
+}
+
+fn try_re_match(expr &string, text &string) bool {
+    << regexp.match_string(*expr + "", text) >>> (err) {
+        _ := err
+        << false
+    }
+}
+
+fn try_re_compile_ok(expr &string) bool {
+    _ := regexp.compile(*expr + "") >>> (err) {
+        _ := err
+        << false
+    }
+    << true
+}
+
+fn grep_collect_files(dir &string, out $&[]string, depth int) {
+    if depth > 24 || out.len > 4096 { << }
+    items := shell_fs_list_dir(dir)
+    for i in 0:items.len {
+        nm := items[i].name + ""
+        if nm == "." || nm == ".." { -> }
+        child := join_dir_child(dir, &nm)
+        if items[i].is_dir {
+            if !is_ignored_dir_name(&nm) {
+                grep_collect_files(&child, out, depth + 1)
+            }
+        } else {
+            out.push(child)
+        }
+    }
+}
+
+fn grep_match_one(
+    label &string,
+    src &string,
+    pat &string,
+    expr &string,
+    re_ok bool,
+    fixed bool,
+    icase bool,
+    invert bool,
+    line_num bool,
+    count_only bool,
+    files_only bool,
+    only_match bool,
+    show_fname bool,
+    nl &string,
+    out $&string
+) int {
+    if re_ok && !fixed {
+        re := regexp.compile(*expr + "") >>> (err) {
+            _ := err
+            << grep_match_one(label, src, pat, expr, false, true, icase, invert, line_num, count_only, files_only, only_match, show_fname, nl, out)
+        }
+        lines := split_lines_preserve(src)
+        $hits := 0
+        for li in 0:lines.len {
+            ln := lines[li]
+            $matched := re.match_string(&ln)
+            if invert { matched = !matched }
+            if !matched { -> }
+            hits += 1
+            if files_only {
+                *out = *out + *label + *nl
+                << 1
+            }
+            if count_only { -> }
+            $pfx := ""
+            if show_fname { pfx = *label + ":" }
+            if line_num { pfx = pfx + str(li + 1) + ":" }
+            if only_match && !invert {
+                ms := re.find_all(&ln, -1)
+                for mi in 0:ms.len { *out = *out + pfx + ms[mi] + *nl }
+            } else {
+                *out = *out + pfx + ln + *nl
+            }
+        }
+        if count_only {
+            $pfx := ""
+            if show_fname { pfx = *label + ":" }
+            *out = *out + pfx + str(hits) + *nl
+        }
+        << hits
+    }
+    lines := split_lines_preserve(src)
+    needle := pcore.sel_s(icase, pcore.to_lower_ascii(pat), *pat + "")
+    $hits := 0
+    for li in 0:lines.len {
+        ln := lines[li]
+        hay := pcore.sel_s(icase, pcore.to_lower_ascii(&ln), ln + "")
+        $matched := pcore.index_of(&hay, needle + "", 0) >= 0
+        if invert { matched = !matched }
+        if !matched { -> }
+        hits += 1
+        if files_only {
+            *out = *out + *label + *nl
+            << 1
+        }
+        if count_only { -> }
+        $pfx := ""
+        if show_fname { pfx = *label + ":" }
+        if line_num { pfx = pfx + str(li + 1) + ":" }
+        if only_match && !invert { *out = *out + pfx + *pat + *nl }
+        else { *out = *out + pfx + ln + *nl }
+    }
+    if count_only {
+        $pfx := ""
+        if show_fname { pfx = *label + ":" }
+        *out = *out + pfx + str(hits) + *nl
+    }
+    << hits
+}
+
+fn exec_grep(cwd &string, words &[]string, stdin_s &string, nl &string) StageExecOut {
+    $icase := false
+    $invert := false
+    $line_num := false
+    $count_only := false
+    $files_only := false
+    $only_match := false
+    $word_match := false
+    $fixed := false
+    $recursive := false
+    $force_fname := false
+    $no_fname := false
+    $end_opts := false
+    $pat := ""
+    $has_pat := false
+    $targets := []string{}
+    $i := 1
+    while i < words.len {
+        w := words[i]
+        if !end_opts && w == "--" {
+            end_opts = true
+        } else if !end_opts && w == "-e" && i + 1 < words.len {
+            pat = words[i + 1] + ""
+            has_pat = true
+            i += 2
+            ->
+        } else if !end_opts && pcore.starts_with(&w, "-") && w.len > 1 {
+            for k in 1:w.len {
+                ch := w[k] & 255
+                if ch == 105 { icase = true }
+                else if ch == 118 { invert = true }
+                else if ch == 110 { line_num = true }
+                else if ch == 99 { count_only = true }
+                else if ch == 108 { files_only = true }
+                else if ch == 111 { only_match = true }
+                else if ch == 119 { word_match = true }
+                else if ch == 70 { fixed = true }
+                else if ch == 69 { fixed = false }
+                else if ch == 114 || ch == 82 { recursive = true }
+                else if ch == 72 { force_fname = true  no_fname = false }
+                else if ch == 104 { no_fname = true  force_fname = false }
+            }
+        } else if !has_pat {
+            pat = w
+            has_pat = true
+        } else {
+            targets.push(w)
+        }
+        i += 1
+    }
+    if !has_pat {
+        << StageExecOut{stdout_s: "", stderr_s: "grep: missing pattern" + *nl, exit_code: 2, should_exit: false}
+    }
+    expr := build_regex_expr(&pat, fixed, icase, word_match)
+    re_ok := try_re_compile_ok(&expr)
+    if targets.len == 0 && recursive {
+        targets.push(".")
+    }
+    if targets.len == 0 {
+        $o := ""
+        hits := grep_match_one(&"(standard input)", stdin_s, &pat, &expr, re_ok, fixed && !word_match, icase, invert, line_num, count_only, files_only, only_match, force_fname, nl, $&o)
+        << StageExecOut{stdout_s: o, stderr_s: "", exit_code: pcore.sel_i(hits > 0, 0, 1), should_exit: false}
+    }
+    $file_list := []string{}
+    $err_s := ""
+    $had_err := false
+    for ti in 0:targets.len {
+        raw := targets[ti]
+        fp := normalize_dir_path(cwd, &raw)
+        if shell_fs_is_dir(&fp) {
+            if recursive {
+                grep_collect_files(&fp, $&file_list, 0)
+            } else {
+                err_s = err_s + "grep: " + raw + ": Is a directory" + *nl
+                had_err = true
+            }
+        } else {
+            file_list.push(raw + "")
+        }
+    }
+    show_fn := !no_fname && (force_fname || file_list.len > 1 || recursive)
+    $o := ""
+    $total_hits := 0
+    err_tag := "__GREP_READ_ERR__"
+    for fi in 0:file_list.len {
+        lbl := file_list[fi]
+        fp := normalize_dir_path(cwd, &lbl)
+        src := plat.try_read(fp + "", err_tag + "")
+        if src == err_tag {
+            err_s = err_s + "grep: " + lbl + ": No such file or directory" + *nl
+            had_err = true
+            ->
+        }
+        hits := grep_match_one(&lbl, &src, &pat, &expr, re_ok, fixed && !word_match, icase, invert, line_num, count_only, files_only, only_match, show_fn, nl, $&o)
+        total_hits += hits
+    }
+    $ec := pcore.sel_i(total_hits > 0, 0, 1)
+    if had_err && total_hits == 0 { ec = 2 }
+    << StageExecOut{stdout_s: o, stderr_s: err_s, exit_code: ec, should_exit: false}
+}
+
+fn replace_first_literal(src &string, old_s &string, new_s &string) string {
+    if old_s.len == 0 { << *src + "" }
+    pos := pcore.index_of(src, *old_s + "", 0)
+    if pos < 0 { << *src + "" }
+    << (*src)[0:pos] + *new_s + (*src)[pos + old_s.len : src.len]
+}
+
+fn apply_replace_text(src &string, find_s &string, repl_s &string, fixed bool, icase bool, only_first bool, changed $&bool) string {
+    $out := ""
+    if fixed && !icase {
+        if only_first { out = replace_first_literal(src, find_s, repl_s) }
+        else { out = strings.replace_all(src, *find_s + "", *repl_s + "") }
+    } else {
+        expr := build_regex_expr(find_s, fixed, icase, false)
+        re := regexp.compile(expr) >>> (err) {
+            _ := err
+            lit := pcore.sel_s(only_first, replace_first_literal(src, find_s, repl_s), strings.replace_all(src, *find_s + "", *repl_s + ""))
+            *changed = lit != *src
+            << lit
+        }
+        if only_first {
+            idx := re.find_index(src)
+            if idx.start >= 0 && idx.end >= idx.start {
+                matched := (*src)[idx.start : idx.end]
+                rep := pcore.sel_s(fixed, *repl_s + "", re.replace_all(&matched, repl_s))
+                out = (*src)[0 : idx.start] + rep + (*src)[idx.end : src.len]
+            } else { out = *src + "" }
+        } else {
+            if fixed { out = re.replace_all_literal(src, repl_s) }
+            else { out = re.replace_all(src, repl_s) }
+        }
+    }
+    *changed = out != *src
+    << out
+}
+
+fn exec_replace(cwd &string, words &[]string, stdin_s &string, nl &string) StageExecOut {
+    $in_place := false
+    $fixed := false
+    $preview := false
+    $only_first := false
+    $icase := false
+    $end_opts := false
+    $pos := []string{}
+    for i in 1:words.len {
+        w := words[i]
+        if !end_opts && w == "--" { end_opts = true }
+        else if !end_opts && (w == "-F" || w == "--fixed") { fixed = true }
+        else if !end_opts && (w == "-p" || w == "--preview") { preview = true }
+        else if !end_opts && (w == "--ignore-case") { icase = true }
+        else if !end_opts && pcore.starts_with(&w, "-") && w.len > 1 && pos.len == 0 {
+            for k in 1:w.len {
+                ch := w[k] & 255
+                if ch == 105 { in_place = true }
+                else if ch == 70 { fixed = true }
+                else if ch == 112 { preview = true }
+                else if ch == 49 { only_first = true }
+                else if ch == 99 { icase = true }
+            }
+        } else {
+            pos.push(w)
+        }
+    }
+    if pos.len < 2 {
+        << StageExecOut{stdout_s: "", stderr_s: words[0] + ": usage: " + words[0] + " [-iFp1c] <find> <repl> [files...]" + *nl, exit_code: 2, should_exit: false}
+    }
+    find_s := pos[0]
+    repl_s := pos[1]
+    if pos.len == 2 {
+        $chg := false
+        res := apply_replace_text(stdin_s, &find_s, &repl_s, fixed, icase, only_first, $&chg)
+        << StageExecOut{stdout_s: res, stderr_s: "", exit_code: 0, should_exit: false}
+    }
+    $out := ""
+    $err_s := ""
+    $ec := 0
+    err_tag := "__REPL_ERR__"
+    for fi in 2:pos.len {
+        raw := pos[fi]
+        fp := normalize_dir_path(cwd, &raw)
+        src := plat.try_read(fp + "", err_tag + "")
+        if src == err_tag {
+            err_s = err_s + words[0] + ": " + raw + ": cannot read file" + *nl
+            ec = 1
+            ->
+        }
+        $chg := false
+        res := apply_replace_text(&src, &find_s, &repl_s, fixed, icase, only_first, $&chg)
+        if preview {
+            if chg {
+                ol := split_lines_preserve(&src)
+                nl_arr := split_lines_preserve(&res)
+                out = out + "--- " + raw + *nl
+                lim := pcore.min_i(ol.len, nl_arr.len)
+                for li in 0:lim {
+                    if ol[li] != nl_arr[li] {
+                        out = out + "-" + ol[li] + *nl + "+" + nl_arr[li] + *nl
+                    }
+                }
+            }
+        } else if in_place {
+            if chg && !shell_fs_write(&fp, &res, false) {
+                err_s = err_s + words[0] + ": " + raw + ": write failed" + *nl
+                ec = 1
+            }
+        } else {
+            out = out + res
+        }
+    }
+    << StageExecOut{stdout_s: out, stderr_s: err_s, exit_code: ec, should_exit: false}
+}
+
+fn split_fields_ws(line &string) []string {
+    $out := []string{}
+    $i := 0
+    while i < line.len {
+        while i < line.len && (((*line)[i] & 255) == 32 || ((*line)[i] & 255) == 9) { i += 1 }
+        if i >= line.len { <- }
+        st := i
+        while i < line.len && (((*line)[i] & 255) != 32 && ((*line)[i] & 255) != 9) { i += 1 }
+        out.push((*line)[st:i])
+    }
+    << out
+}
+
+fn split_fields_delim(line &string, delim int) []string {
+    $out := []string{}
+    $st := 0
+    for i in 0:line.len {
+        if ((*line)[i] & 255) == delim {
+            out.push((*line)[st:i])
+            st = i + 1
+        }
+    }
+    out.push((*line)[st : line.len])
+    << out
+}
+
+fn sort_key_of(line &string, field_k int, delim int, icase bool) string {
+    $k := *line + ""
+    if field_k > 0 {
+        $fs := []string{}
+        if delim >= 0 { fs = split_fields_delim(line, delim) }
+        else { fs = split_fields_ws(line) }
+        if field_k - 1 < fs.len { k = fs[field_k - 1] }
+        else { k = "" }
+    }
+    if icase { << pcore.to_lower_ascii(&k) }
+    << k
+}
+
+fn parse_sort_number(s &string) f64 {
+    t := strings.trim_space(s)
+    if t.len == 0 { << 0.0 }
+    $neg := false
+    $i := 0
+    if (t[0] & 255) == 45 { neg = true  i = 1 }
+    else if (t[0] & 255) == 43 { i = 1 }
+    $val := 0.0
+    while i < t.len {
+        c := t[i] & 255
+        if c < 48 || c > 57 { <- }
+        val = val * 10.0 + f64(c - 48)
+        i += 1
+    }
+    if i < t.len && (t[i] & 255) == 46 {
+        i += 1
+        $scale := 0.1
+        while i < t.len {
+            c := t[i] & 255
+            if c < 48 || c > 57 { <- }
+            val = val + f64(c - 48) * scale
+            scale = scale * 0.1
+            i += 1
+        }
+    }
+    if neg { << 0.0 - val }
+    << val
+}
+
+fn line_cmp_gt(a &string, b &string, numeric bool, rev bool, icase bool, field_k int, delim int) bool {
+    ka := sort_key_of(a, field_k, delim, icase)
+    kb := sort_key_of(b, field_k, delim, icase)
+    $gt := false
+    if numeric {
+        na := parse_sort_number(&ka)
+        nb := parse_sort_number(&kb)
+        if na != nb { gt = na > nb }
+        else { gt = str_gt(&ka, &kb) }
+    } else {
+        gt = str_gt(&ka, &kb)
+    }
+    if rev {
+        if ka == kb { << false }
+        << !gt
+    }
+    << gt
+}
+
+fn exec_sort(cwd &string, words &[]string, stdin_s &string, nl &string) StageExecOut {
+    $rev := false
+    $numeric := false
+    $unique := false
+    $icase := false
+    $field_k := 0
+    $delim := -1
+    $files := []string{}
+    $i := 1
+    while i < words.len {
+        w := words[i]
+        if w == "-k" && i + 1 < words.len {
+            ni := i + 1
+            field_k = pcore.parse_int_def(&words[ni], 1)
+            i += 2
+            ->
+        } else if w == "-t" && i + 1 < words.len && words[i + 1].len > 0 {
+            delim = words[i + 1][0] & 255
+            i += 2
+            ->
+        } else if pcore.starts_with(&w, "-") && w.len > 1 {
+            for k in 1:w.len {
+                ch := w[k] & 255
+                if ch == 114 { rev = true }
+                else if ch == 110 { numeric = true }
+                else if ch == 117 { unique = true }
+                else if ch == 102 { icase = true }
+            }
+        } else {
+            files.push(w)
+        }
+        i += 1
+    }
+    $src := *stdin_s + ""
+    if files.len > 0 {
+        src = ""
+        err_tag := "__SORT_ERR__"
+        for fi in 0:files.len {
+            fp := normalize_dir_path(cwd, &files[fi])
+            data := plat.try_read(fp, err_tag + "")
+            if data == err_tag {
+                << StageExecOut{stdout_s: "", stderr_s: "sort: " + files[fi] + ": cannot read file" + *nl, exit_code: 1, should_exit: false}
+            }
+            src = src + data
+        }
+    }
+    $lines := split_lines_preserve(&src)
+    for ii in 1:lines.len {
+        key := lines[ii] + ""
+        $j := ii - 1
+        while j >= 0 && line_cmp_gt(&lines[j], &key, numeric, rev, icase, field_k, delim) {
+            lines[j + 1] = lines[j] + ""
+            j -= 1
+        }
+        lines[j + 1] = key
+    }
+    $out := ""
+    $prev := ""
+    $has_prev := false
+    for li in 0:lines.len {
+        ln := lines[li]
+        if unique && has_prev {
+            k1 := sort_key_of(&prev, field_k, delim, icase)
+            k2 := sort_key_of(&ln, field_k, delim, icase)
+            if k1 == k2 { -> }
+        }
+        out = out + ln + *nl
+        prev = ln
+        has_prev = true
+    }
+    << StageExecOut{stdout_s: out, stderr_s: "", exit_code: 0, should_exit: false}
+}
+
+fn exec_uniq(cwd &string, words &[]string, stdin_s &string, nl &string) StageExecOut {
+    $show_cnt := false
+    $only_dup := false
+    $only_uniq := false
+    $icase := false
+    $files := []string{}
+    for i in 1:words.len {
+        w := words[i]
+        if pcore.starts_with(&w, "-") && w.len > 1 {
+            for k in 1:w.len {
+                ch := w[k] & 255
+                if ch == 99 { show_cnt = true }
+                else if ch == 100 { only_dup = true }
+                else if ch == 117 { only_uniq = true }
+                else if ch == 105 { icase = true }
+            }
+        } else {
+            files.push(w)
+        }
+    }
+    $src := *stdin_s + ""
+    if files.len > 0 {
+        fp := normalize_dir_path(cwd, &files[0])
+        err_tag := "__UNIQ_ERR__"
+        src = plat.try_read(fp, err_tag + "")
+        if src == err_tag {
+            << StageExecOut{stdout_s: "", stderr_s: "uniq: " + files[0] + ": cannot read file" + *nl, exit_code: 1, should_exit: false}
+        }
+    }
+    lines := split_lines_preserve(&src)
+    $out := ""
+    $i := 0
+    while i < lines.len {
+        cur := lines[i]
+        ck := pcore.sel_s(icase, pcore.to_lower_ascii(&cur), cur + "")
+        $cnt := 1
+        while i + cnt < lines.len {
+            nx := lines[i + cnt]
+            nk := pcore.sel_s(icase, pcore.to_lower_ascii(&nx), nx + "")
+            if nk != ck { <- }
+            cnt += 1
+        }
+        $emit := true
+        if only_dup && cnt < 2 { emit = false }
+        if only_uniq && cnt != 1 { emit = false }
+        if emit {
+            if show_cnt { out = out + str(cnt) + " " + cur + *nl }
+            else { out = out + cur + *nl }
+        }
+        i += cnt
+    }
+    << StageExecOut{stdout_s: out, stderr_s: "", exit_code: 0, should_exit: false}
+}
+
+fn parse_cut_spec(spec &string, max_len int) []bool {
+    $keep := []bool{}
+    for _ in 0:max_len { keep.push(false) }
+    parts := split_fields_delim(spec, 44)
+    for pi in 0:parts.len {
+        p := parts[pi]
+        dash := pcore.index_of_byte(&p, 45, 0)
+        if dash < 0 {
+            idx := pcore.parse_int_def(&p, 0) - 1
+            if idx >= 0 && idx < max_len { keep[idx] = true }
+        } else {
+            lhs := p[0:dash]
+            rhs := p[dash + 1 : p.len]
+            $lo := 0
+            $hi := max_len - 1
+            if lhs.len > 0 { lo = pcore.max_i(0, pcore.parse_int_def(&lhs, 1) - 1) }
+            if rhs.len > 0 { hi = pcore.min_i(max_len - 1, pcore.parse_int_def(&rhs, max_len) - 1) }
+            $k := lo
+            while k <= hi && k < max_len {
+                keep[k] = true
+                k += 1
+            }
+        }
+    }
+    << keep
+}
+
+fn exec_cut(cwd &string, words &[]string, stdin_s &string, nl &string) StageExecOut {
+    $delim := 9
+    $f_spec := ""
+    $c_spec := ""
+    $suppress := false
+    $files := []string{}
+    $i := 1
+    while i < words.len {
+        w := words[i]
+        if w == "-d" && i + 1 < words.len && words[i + 1].len > 0 {
+            delim = words[i + 1][0] & 255
+            i += 2
+            ->
+        } else if w == "-f" && i + 1 < words.len {
+            f_spec = words[i + 1] + ""
+            i += 2
+            ->
+        } else if w == "-c" && i + 1 < words.len {
+            c_spec = words[i + 1] + ""
+            i += 2
+            ->
+        } else if w == "-s" {
+            suppress = true
+        } else {
+            files.push(w)
+        }
+        i += 1
+    }
+    $src := *stdin_s + ""
+    if files.len > 0 {
+        fp := normalize_dir_path(cwd, &files[0])
+        src = plat.try_read(fp, "")
+    }
+    lines := split_lines_preserve(&src)
+    $out := ""
+    $delim_s := ""
+    delim_s.push_byte(delim)
+    for li in 0:lines.len {
+        ln := lines[li]
+        if c_spec.len > 0 {
+            keep := parse_cut_spec(&c_spec, ln.len)
+            $row := ""
+            for ci in 0:ln.len {
+                if keep[ci] { row.push_byte(ln[ci] & 255) }
+            }
+            out = out + row + *nl
+        } else {
+            if pcore.index_of_byte(&ln, delim, 0) < 0 {
+                if !suppress { out = out + ln + *nl }
+                ->
+            }
+            fs := split_fields_delim(&ln, delim)
+            keep := parse_cut_spec(&f_spec, fs.len)
+            $row := ""
+            $first := true
+            for fi in 0:fs.len {
+                if keep[fi] {
+                    if !first { row = row + delim_s }
+                    row = row + fs[fi]
+                    first = false
+                }
+            }
+            out = out + row + *nl
+        }
+    }
+    << StageExecOut{stdout_s: out, stderr_s: "", exit_code: 0, should_exit: false}
+}
+
+pub fn (e $&ShellEnv) try_exec_text_builtin(words &[]string, stdin_s &string, nl &string, handled $&bool) StageExecOut {
+    *handled = true
+    cmd := words[0]
+    if cmd == "grep" { << exec_grep(&e.cwd, words, stdin_s, nl) }
+    if cmd == "replace" || cmd == "sd" { << exec_replace(&e.cwd, words, stdin_s, nl) }
+    if cmd == "sort" { << exec_sort(&e.cwd, words, stdin_s, nl) }
+    if cmd == "uniq" { << exec_uniq(&e.cwd, words, stdin_s, nl) }
+    if cmd == "cut" { << exec_cut(&e.cwd, words, stdin_s, nl) }
+    if cmd == "tee" {
+        $append_m := false
+        $files := []string{}
+        for i in 1:words.len {
+            if words[i] == "-a" { append_m = true }
+            else { files.push(words[i]) }
+        }
+        $err_s := ""
+        $ec := 0
+        for fi in 0:files.len {
+            fp := normalize_dir_path(&e.cwd, &files[fi])
+            if !shell_fs_write(&fp, stdin_s, append_m) {
+                err_s = err_s + "tee: " + files[fi] + ": write failed" + *nl
+                ec = 1
+            }
+        }
+        << StageExecOut{stdout_s: *stdin_s + "", stderr_s: err_s, exit_code: ec, should_exit: false}
+    }
+    if cmd == "seq" {
+        $sep := *nl + ""
+        $nums := []string{}
+        $i := 1
+        while i < words.len {
+            if words[i] == "-s" && i + 1 < words.len {
+                sep = words[i + 1] + ""
+                i += 2
+                ->
+            }
+            nums.push(words[i])
+            i += 1
+        }
+        $first := 1
+        $step := 1
+        $last := 0
+        if nums.len == 1 { last = pcore.parse_int_def(&nums[0], 0) }
+        else if nums.len == 2 {
+            first = pcore.parse_int_def(&nums[0], 1)
+            last = pcore.parse_int_def(&nums[1], 0)
+        } else if nums.len >= 3 {
+            first = pcore.parse_int_def(&nums[0], 1)
+            step = pcore.parse_int_def(&nums[1], 1)
+            last = pcore.parse_int_def(&nums[2], 0)
+        }
+        if step == 0 {
+            << StageExecOut{stdout_s: "", stderr_s: "seq: zero step" + *nl, exit_code: 1, should_exit: false}
+        }
+        $out := ""
+        $cur := first
+        $cnt := 0
+        while ((step > 0 && cur <= last) || (step < 0 && cur >= last)) && cnt < 100000 {
+            if cnt > 0 { out = out + sep }
+            out = out + str(cur)
+            cur += step
+            cnt += 1
+        }
+        if cnt > 0 { out = out + *nl }
+        << StageExecOut{stdout_s: out, stderr_s: "", exit_code: 0, should_exit: false}
+    }
+    *handled = false
+    << StageExecOut{stdout_s: "", stderr_s: "", exit_code: 0, should_exit: false}
+}

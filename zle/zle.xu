@@ -14,7 +14,13 @@ pub struct ZleSession {
     pub history []string
     pub hist_idx int
     pub hist_prefix string
+    pub hist_matches []string
+    pub hist_origin_line string
+    pub hist_origin_cursor int
     pub hist_browsing bool
+    pub hist_substring bool
+    pub import_shell_history bool
+    pub hist_shell_seeded bool
     pub rev_search bool
     pub rev_query string
     pub rev_match_idx int
@@ -33,71 +39,6 @@ pub struct ZleSession {
     pub closed bool
 }
 
-fn trim_history_slice(v &[]string, limit int) []string {
-    cap := pcore.clamp_i(limit, 50, 50000)
-    if v.len <= cap {
-        $same := []string{}
-        same.reserve(v.len)
-        for i in 0:v.len { same.push(v[i] + "") }
-        << same
-    }
-    start := v.len - cap
-    $next := []string{}
-    next.reserve(cap)
-    for i in start:v.len {
-        next.push(v[i] + "")
-    }
-    << next
-}
-
-fn default_history_file_path(env &psh.ShellEnv) string {
-    if !plat.platform_is_hosted() { << "" }
-    hf := strings.trim_space(&env.get_var(&"HISTFILE"))
-    if hf.len > 0 { << hf }
-    dir := plat.platform_data_dir()
-    if dir.len == 0 { << "" }
-    << dir + "/xush_history"
-}
-
-fn load_persistent_history(path &string, limit int) []string {
-    $out := []string{}
-    if path.len == 0 { << out }
-    raw := plat.try_read(*path + "", "")
-    if raw.len == 0 { << out }
-    $pos := 0
-    while pos < raw.len {
-        $nl := pcore.index_of_byte(&raw, 10, pos)
-        if nl < 0 { nl = raw.len }
-        line_raw := raw[pos:nl]
-        pos = nl + 1
-        t := strings.trim_space(&line_raw)
-        if t.len > 0 {
-            if out.len == 0 || out[out.len - 1] != t {
-                out.push(t)
-            }
-        }
-    }
-    cap := pcore.clamp_i(limit, 50, 50000)
-    if out.len > cap {
-        out = out[out.len - cap : out.len]
-    }
-    << out
-}
-
-fn save_persistent_history(path &string, hist &[]string, limit int) {
-    if path.len == 0 || !plat.platform_is_hosted() { << }
-    dir := plat.platform_data_dir()
-    _ := plat.platform_ensure_dir(dir)
-    cap := pcore.clamp_i(limit, 50, 50000)
-    $start := 0
-    if hist.len > cap { start = hist.len - cap }
-    $text := ""
-    for i in start:hist.len {
-        text = text + hist[i] + "\n"
-    }
-    _ := plat.atomic_write_file(*path + "", text)
-}
-
 pub fn zle_new_with_limit(initial_cwd string, default_limit int) ZleSession {
     $env := psh.shell_env_new(initial_cwd)
     env_hs := env.get_var(&"HISTSIZE")
@@ -106,7 +47,16 @@ pub fn zle_new_with_limit(initial_cwd string, default_limit int) ZleSession {
         hlim = pcore.clamp_i(pcore.parse_int_def(&env_hs, hlim), 50, 50000)
     }
     hpath := default_history_file_path(&env)
-    hist := load_persistent_history(&hpath, hlim)
+    $hist := load_persistent_history(&hpath, hlim)
+    $seeded := false
+    if strings.trim_space(&env.get_var(&"HISTFILE")).len == 0 {
+        ext_hist := load_external_shell_history(hlim)
+        if ext_hist.len > 0 {
+            merged_init := merge_history_lists(&ext_hist, &hist, hlim)
+            hist = merged_init
+            seeded = true
+        }
+    }
     for i in 0:hist.len { env.history_log.push(hist[i] + "") }
     hlen := hist.len
     << ZleSession{
@@ -118,7 +68,13 @@ pub fn zle_new_with_limit(initial_cwd string, default_limit int) ZleSession {
         history: hist,
         hist_idx: hlen,
         hist_prefix: "",
+        hist_matches: []string{},
+        hist_origin_line: "",
+        hist_origin_cursor: 0,
         hist_browsing: false,
+        hist_substring: true,
+        import_shell_history: true,
+        hist_shell_seeded: seeded,
         rev_search: false,
         rev_query: "",
         rev_match_idx: -1,
@@ -145,11 +101,35 @@ pub fn zle_new(initial_cwd string) ZleSession {
 pub fn (z $&ZleSession) apply_config(cfg &pcore.PromptConfig, profile_csv &string) {
     z.syntax_highlight = cfg.zle_syntax_highlight
     z.autosuggest = cfg.zle_autosuggest
+    z.hist_substring = cfg.zle_history_substring
+    z.import_shell_history = cfg.xush_import_shell_history
     z.history_limit = pcore.clamp_i(cfg.history_limit, 50, 50000)
+    if !z.import_shell_history && z.hist_shell_seeded {
+        native_only := load_persistent_history(&z.history_path, z.history_limit)
+        z.env.history_log = []string{}
+        for i in 0:native_only.len { z.env.history_log.push(native_only[i] + "") }
+        z.history = native_only
+        z.hist_shell_seeded = false
+        z.reset_history_browse()
+    } else if z.import_shell_history && !z.hist_shell_seeded && strings.trim_space(&z.env.get_var(&"HISTFILE")).len == 0 {
+        ext_hist := load_external_shell_history(z.history_limit)
+        if ext_hist.len > 0 {
+            merged := merge_history_lists(&ext_hist, &z.history, z.history_limit)
+            z.env.history_log = []string{}
+            for i in 0:merged.len { z.env.history_log.push(merged[i] + "") }
+            z.history = merged
+            z.hist_shell_seeded = true
+            z.reset_history_browse()
+        }
+    }
     if z.history.len > z.history_limit { z.history = trim_history_slice(&z.history, z.history_limit) }
     if z.env.history_log.len > z.history_limit { z.env.history_log = trim_history_slice(&z.env.history_log, z.history_limit) }
     z.hist_idx = pcore.min_i(z.hist_idx, z.history.len)
     z.env.show_welcome = cfg.xush_welcome
+    z.env.prompt_style = cfg.prompt_style
+    z.env.prompt_symbol = cfg.prompt_symbol + ""
+    z.env.prompt_show_git = cfg.prompt_show_git
+    z.env.prompt_show_duration = cfg.prompt_show_duration
     if cfg.xush_prompt != z.cfg_prompt_applied {
         cur_p := z.env.get_var(&"PROMPT")
         if (cur_p.len == 0 && z.env.get_var(&"PS1").len == 0) || (z.cfg_prompt_applied.len > 0 && cur_p == z.cfg_prompt_applied) {
@@ -237,9 +217,14 @@ fn (z &ZleSession) effective_highlight() bool {
     << env_bool_override(&z.env, "XUSH_HIGHLIGHT", z.syntax_highlight)
 }
 
+fn (z &ZleSession) effective_history_substring() bool {
+    << env_bool_override(&z.env, "XUSH_HISTORY_SUBSTRING", z.hist_substring)
+}
+
 fn (z $&ZleSession) accept_ghost_or_end(move_to_end bool) string {
     ghost := z.current_ghost()
     if z.cursor == z.line.len && ghost.len > 0 {
+        z.reset_history_browse()
         z.line = z.line + ghost
         z.cursor = z.line.len
         << z.redraw_input(false)
@@ -258,6 +243,7 @@ fn (z $&ZleSession) accept_ghost_or_end(move_to_end bool) string {
 fn (z $&ZleSession) accept_ghost_word_or_right() string {
     ghost := z.current_ghost()
     if z.cursor == z.line.len && ghost.len > 0 {
+        z.reset_history_browse()
         wend := word_right_pos(&ghost, 0)
         z.line = z.line + ghost[0:wend]
         z.cursor = z.line.len
@@ -270,6 +256,7 @@ fn (z $&ZleSession) accept_ghost_word_or_right() string {
 fn (z $&ZleSession) kill_word_backward() string {
     wpos := word_left_pos(&z.line, z.cursor)
     if wpos < z.cursor {
+        z.reset_history_browse()
         z.kill_buf = (&z.line)[wpos : z.cursor]
         z.line = (&z.line)[0:wpos] + (&z.line)[z.cursor : z.line.len]
         z.cursor = wpos
@@ -281,6 +268,7 @@ fn (z $&ZleSession) kill_word_backward() string {
 fn (z $&ZleSession) kill_word_forward() string {
     wend := word_right_pos(&z.line, z.cursor)
     if wend > z.cursor {
+        z.reset_history_browse()
         z.kill_buf = (&z.line)[z.cursor : wend]
         z.line = (&z.line)[0 : z.cursor] + (&z.line)[wend : z.line.len]
         << z.redraw_input(true)
@@ -316,7 +304,12 @@ fn (z $&ZleSession) redraw_input(show_ghost bool) string {
     }
 
     ghost := pcore.sel_s(show_ghost, z.current_ghost(), "")
-    painted := highlight_command_line(&z.env, &z.line, &ghost, z.effective_highlight())
+    $painted := ""
+    if z.hist_browsing && z.hist_prefix.len > 0 {
+        painted = highlight_history_match(&z.env, &z.line, &z.hist_prefix, z.effective_highlight())
+    } else {
+        painted = highlight_command_line(&z.env, &z.line, &ghost, z.effective_highlight())
+    }
     out = out + painted
 
     line_cols := pcore.string_display_cols(&z.line)
@@ -356,50 +349,9 @@ fn (z $&ZleSession) update_reverse_search(older bool) {
     }
 }
 
-fn (z $&ZleSession) history_prev() string {
-    if z.history.len == 0 { << "" }
-    if !z.hist_browsing {
-        z.hist_prefix = (&z.line)[0 : z.cursor]
-        z.hist_idx = z.history.len
-        z.hist_browsing = true
-    }
-    $idx := z.hist_idx - 1
-    while idx >= 0 {
-        cand := z.history[idx]
-        if z.hist_prefix.len == 0 || pcore.starts_with(&cand, z.hist_prefix + "") {
-            z.hist_idx = idx
-            z.line = cand + ""
-            z.cursor = z.line.len
-            << z.redraw_input(false)
-        }
-        idx -= 1
-    }
-    << ""
-}
-
-fn (z $&ZleSession) history_next() string {
-    if !z.hist_browsing { << "" }
-    $idx := z.hist_idx + 1
-    while idx < z.history.len {
-        cand := z.history[idx]
-        if z.hist_prefix.len == 0 || pcore.starts_with(&cand, z.hist_prefix + "") {
-            z.hist_idx = idx
-            z.line = cand + ""
-            z.cursor = z.line.len
-            << z.redraw_input(false)
-        }
-        idx += 1
-    }
-    z.hist_idx = z.history.len
-    z.hist_browsing = false
-    z.line = z.hist_prefix + ""
-    z.cursor = z.line.len
-    << z.redraw_input(true)
-}
-
 fn (z $&ZleSession) insert_str_at_cursor(s &string) string {
     if s.len == 0 { << "" }
-    z.hist_browsing = false
+    z.reset_history_browse()
     left := (&z.line)[0 : z.cursor]
     right := (&z.line)[z.cursor : z.line.len]
     z.line = left + *s + right
@@ -425,7 +377,7 @@ fn (z $&ZleSession) handle_csi_sequence(final_b int) string {
         if z.cursor < z.line.len {
             nxt := next_utf8_boundary(&z.line, z.cursor)
             z.line = (&z.line)[0 : z.cursor] + (&z.line)[nxt : z.line.len]
-            z.hist_browsing = false
+            z.reset_history_browse()
             << z.redraw_input(true)
         }
         << ""
@@ -562,7 +514,7 @@ pub fn (z $&ZleSession) feed_input(input &string) string {
             z.line = ""
             z.cursor = 0
             z.rendered_cursor_cols = 0
-            z.hist_browsing = false
+            z.reset_history_browse()
             trimmed_cmd := strings.trim_space(&cmd_line)
             if trimmed_cmd.len > 0 {
                 if z.history.len == 0 || z.history[z.history.len - 1] != cmd_line {
@@ -579,7 +531,14 @@ pub fn (z $&ZleSession) feed_input(input &string) string {
             e := pcore.esc()
             bel := pcore.bel()
             out = out + e + "]133;C" + bel + "\r\n"
+            t0_ms := plat.platform_now_ms()
             res := z.env.eval_line(&cmd_line, true)
+            t1_ms := plat.platform_now_ms()
+            if t1_ms >= t0_ms && t0_ms > i64(0) {
+                z.env.last_cmd_ms = int(t1_ms - t0_ms)
+            } else {
+                z.env.last_cmd_ms = 0
+            }
             out = out + res.output
             if z.env.pending_pty_active {
                 <-
@@ -598,9 +557,19 @@ pub fn (z $&ZleSession) feed_input(input &string) string {
                 cut := prev_utf8_boundary(&z.line, z.cursor)
                 z.line = (&z.line)[0:cut] + (&z.line)[z.cursor : z.line.len]
                 z.cursor = cut
-                z.hist_browsing = false
+                z.reset_history_browse()
                 out = out + z.redraw_input(true)
             }
+            ->
+        }
+        if b == 16 { // Ctrl+P: history previous
+            z.reset_completion()
+            out = out + z.history_prev()
+            ->
+        }
+        if b == 14 { // Ctrl+N: history next
+            z.reset_completion()
+            out = out + z.history_next()
             ->
         }
         if b == 1 { // Ctrl+A: Home
@@ -637,6 +606,7 @@ pub fn (z $&ZleSession) feed_input(input &string) string {
             if z.cursor < z.line.len {
                 nxt := next_utf8_boundary(&z.line, z.cursor)
                 z.line = (&z.line)[0 : z.cursor] + (&z.line)[nxt : z.line.len]
+                z.reset_history_browse()
                 out = out + z.redraw_input(true)
             }
             ->
@@ -647,7 +617,7 @@ pub fn (z $&ZleSession) feed_input(input &string) string {
             z.line = ""
             z.cursor = 0
             z.rendered_cursor_cols = 0
-            z.hist_browsing = false
+            z.reset_history_browse()
             z.env.last_exit = 130
             out = out + "^C\r\n" + pcore.esc() + "]133;D;130" + pcore.bel() + z.env.format_prompt_live(true)
             ->
@@ -657,6 +627,7 @@ pub fn (z $&ZleSession) feed_input(input &string) string {
             if z.cursor < z.line.len {
                 z.kill_buf = (&z.line)[z.cursor : z.line.len]
                 z.line = (&z.line)[0 : z.cursor]
+                z.reset_history_browse()
                 out = out + z.redraw_input(false)
             }
             ->
@@ -667,6 +638,7 @@ pub fn (z $&ZleSession) feed_input(input &string) string {
                 z.kill_buf = (&z.line)[0 : z.cursor]
                 z.line = (&z.line)[z.cursor : z.line.len]
                 z.cursor = 0
+                z.reset_history_browse()
                 out = out + z.redraw_input(true)
             }
             ->
@@ -687,6 +659,7 @@ pub fn (z $&ZleSession) feed_input(input &string) string {
         if b == 20 { // Ctrl+T: transpose last 2 codepoints
             z.reset_completion()
             if z.cursor > 0 && z.line.len >= 2 {
+                z.reset_history_browse()
                 $pos := z.cursor
                 if pos == z.line.len {
                     p1 := prev_utf8_boundary(&z.line, pos)
@@ -711,6 +684,7 @@ pub fn (z $&ZleSession) feed_input(input &string) string {
         }
         if b == 18 { // Ctrl+R: reverse incremental search
             z.reset_completion()
+            z.reset_history_browse()
             z.rev_search = true
             z.rev_query = ""
             z.rev_match_idx = -1
@@ -725,6 +699,7 @@ pub fn (z $&ZleSession) feed_input(input &string) string {
             ->
         }
         if b == 9 { // Tab: in-place context-aware completion cycling (no newline dump)
+            z.reset_history_browse()
             out = out + z.handle_tab_completion(false)
             ->
         }

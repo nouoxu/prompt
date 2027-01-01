@@ -1,7 +1,11 @@
 @prompt/shell
 $xuos
 
+pcore #prompt/core
 plat #prompt/platform
+#os
+#strings
+#time
 
 pub struct ShellDirItem {
     pub name string
@@ -25,44 +29,199 @@ pub struct ShellLsEntry {
     pub link_target string
 }
 
-pub fn shell_fs_is_dir(path &string) bool {
-    << *path == "/" || *path == "/tmp" || *path == "/proc" || *path == "/bin"
+fn xuos_known_mount_dir(p &string) bool {
+    << *p == "/" || *p == "/tmp" || *p == "/etc" || *p == "/bin" ||
+       *p == "/apps" || *p == "/proc" || *p == "/lib" ||
+       *p == "/Volumes" || *p == "/Volumes/NVMe" || *p == "/Volumes/SATA"
 }
 
-pub fn shell_fs_exists(path &string) bool {
-    if shell_fs_is_dir(path) { << true }
-    sentinel := "__XUOS_NO_FILE__"
-    << plat.try_read(*path + "", sentinel + "") != sentinel
+fn xuos_dir_prefix(path &string) string {
+    if *path == "/" { << "/" }
+    if pcore.ends_with(path, "/") { << *path + "" }
+    << *path + "/"
+}
+
+fn xuos_has_telemetry_child(path &string) bool {
+    raw := plat.sys_native_telemetry(1)
+    if raw.len == 0 { << false }
+    pfx := xuos_dir_prefix(path)
+    lines := strings.split(&raw, "\n")
+    for i in 0:lines.len {
+        ln := strings.trim_space(&lines[i])
+        if ln.len == 0 { -> }
+        ti := pcore.index_of_byte(&ln, 9, 0)
+        $fp := ln + ""
+        if ti >= 0 { fp = ln[0:ti] }
+        if pcore.starts_with(&fp, pfx + "") && fp.len > pfx.len {
+            << true
+        }
+    }
+    << false
+}
+
+fn xuos_telemetry_file_size(path &string) int {
+    raw := plat.sys_native_telemetry(1)
+    if raw.len == 0 { << -1 }
+    lines := strings.split(&raw, "\n")
+    for i in 0:lines.len {
+        ln := strings.trim_space(&lines[i])
+        if ln.len == 0 { -> }
+        ti := pcore.index_of_byte(&ln, 9, 0)
+        $fp := ln + ""
+        $sz := 0
+        if ti >= 0 {
+            fp = ln[0:ti]
+            sz_s := ln[ti + 1 : ln.len]
+            sz = pcore.parse_int_def(&sz_s, 0)
+        }
+        if fp == *path {
+            << sz
+        }
+    }
+    << -1
+}
+
+pub fn shell_fs_is_dir(path &string) bool {
+    if xuos_known_mount_dir(path) { << true }
+    if os.is_dir(*path + "") { << true }
+    << xuos_has_telemetry_child(path)
+}
+
+fn xuos_stat_ex_safe(path string) os.StatInfo {
+    << os.stat_ex(path) >>> (err) {
+        _ := err
+        << os.StatInfo{size: -1, is_dir: false, mode: 0, mod_time_ns: 0, atime_ns: 0, ino: 0, uid: 0, gid: 0, nlink: 0}
+    }
+}
+
+fn xuos_read_dir_safe(path string) string {
+    << os.read_dir(path) >>> (err) {
+        _ := err
+        << ""
+    }
+}
+
+fn xuos_rename_safe(src string, dst string) int {
+    << os.rename(src, dst) >>> (err) {
+        _ := err
+        << -1
+    }
 }
 
 pub fn shell_fs_size(path &string) int {
+    if xuos_known_mount_dir(path) { << -1 }
+    st_ok := xuos_stat_ex_safe(*path + "")
+    if st_ok.size >= 0 {
+        if st_ok.is_dir { << -1 }
+        << st_ok.size
+    }
+    tsz := xuos_telemetry_file_size(path)
+    if tsz >= 0 { << tsz }
     sentinel := "__XUOS_NO_FILE__"
     data := plat.try_read(*path + "", sentinel + "")
     if data == sentinel { << -1 }
     << data.len
 }
 
+pub fn shell_fs_exists(path &string) bool {
+    if shell_fs_is_dir(path) { << true }
+    << shell_fs_size(path) >= 0
+}
+
+fn xuos_push_dir_item_uniq(out $&[]ShellDirItem, name string, is_dir bool, is_exec bool, size int) {
+    if name.len == 0 || name == "." || name == ".." { << }
+    for i in 0:out.len {
+        if out[i].name == name {
+            if is_dir && !out[i].is_dir {
+                out[i].is_dir = true
+                out[i].size = 0
+            }
+            <<
+        }
+    }
+    out.push(ShellDirItem{name: name, is_dir: is_dir, is_exec: is_exec, size: size})
+}
+
+fn xuos_is_exec_path(fp &string, name &string) bool {
+    << pcore.starts_with(fp, "/bin/") || pcore.ends_with(name, ".xex") || pcore.ends_with(name, ".elf")
+}
+
 pub fn shell_fs_list_dir(path &string) []ShellDirItem {
+    $out := []ShellDirItem{}
+    raw_t1 := plat.sys_native_telemetry(1)
     if *path == "/" {
-        << [
-            ShellDirItem{name: "bin", is_dir: true, is_exec: false, size: 0},
-            ShellDirItem{name: "proc", is_dir: true, is_exec: false, size: 0},
-            ShellDirItem{name: "tmp", is_dir: true, is_exec: false, size: 0}
-        ]
+        xuos_push_dir_item_uniq($&out, "apps", true, false, 0)
+        xuos_push_dir_item_uniq($&out, "bin", true, false, 0)
+        xuos_push_dir_item_uniq($&out, "etc", true, false, 0)
+        xuos_push_dir_item_uniq($&out, "lib", true, false, 0)
+        xuos_push_dir_item_uniq($&out, "proc", true, false, 0)
+        xuos_push_dir_item_uniq($&out, "tmp", true, false, 0)
+        t0 := plat.sys_native_telemetry(0)
+        if pcore.index_of(&t0, "fat32_sectors=", 0) >= 0 ||
+           pcore.index_of(&t0, "ext2_sectors=", 0) >= 0 ||
+           pcore.index_of(&raw_t1, "/Volumes/", 0) >= 0 {
+            xuos_push_dir_item_uniq($&out, "Volumes", true, false, 0)
+        }
+    } else if *path == "/proc" {
+        xuos_push_dir_item_uniq($&out, "app_out", false, false, 0)
+        xuos_push_dir_item_uniq($&out, "files", false, false, 0)
+        xuos_push_dir_item_uniq($&out, "stat", false, false, 0)
     }
-    if *path == "/proc" {
-        << [
-            ShellDirItem{name: "app_out", is_dir: false, is_exec: false, size: 0},
-            ShellDirItem{name: "files", is_dir: false, is_exec: false, size: 0},
-            ShellDirItem{name: "stat", is_dir: false, is_exec: false, size: 0}
-        ]
+
+    pfx := xuos_dir_prefix(path)
+    if raw_t1.len > 0 {
+        lines := strings.split(&raw_t1, "\n")
+        for i in 0:lines.len {
+            ln := strings.trim_space(&lines[i])
+            if ln.len == 0 { -> }
+            ti := pcore.index_of_byte(&ln, 9, 0)
+            $fp := ln + ""
+            $sz := 0
+            if ti >= 0 {
+                fp = ln[0:ti]
+                sz_s := ln[ti + 1 : ln.len]
+                sz = pcore.parse_int_def(&sz_s, 0)
+            }
+            if pcore.starts_with(&fp, pfx + "") && fp.len > pfx.len {
+                rest := fp[pfx.len : fp.len]
+                si := pcore.index_of_byte(&rest, 47, 0)
+                if si < 0 {
+                    xuos_push_dir_item_uniq($&out, rest, false, xuos_is_exec_path(&fp, &rest), sz)
+                } else if si > 0 {
+                    dnm := rest[0:si]
+                    xuos_push_dir_item_uniq($&out, dnm, true, false, 0)
+                }
+            }
+        }
     }
-    if *path == "/tmp" {
-        << [
-            ShellDirItem{name: "config.xun", is_dir: false, is_exec: false, size: 0}
-        ]
+
+    raw_rd := xuos_read_dir_safe(*path + "")
+    if raw_rd.len > 0 {
+        rlines := strings.split(&raw_rd, "\n")
+        for ri in 0:rlines.len {
+            nm := strings.trim_space(&rlines[ri])
+            if nm.len == 0 || nm == "." || nm == ".." { -> }
+            $child := pfx + nm
+            $is_d := false
+            if pcore.ends_with(&nm, "/") {
+                is_d = true
+                $clean := nm[0 : nm.len - 1]
+                if clean.len == 0 { -> }
+                xuos_push_dir_item_uniq($&out, clean, true, false, 0)
+            } else {
+                $sz := 0
+                st := xuos_stat_ex_safe(child + "")
+                if st.size >= 0 {
+                    is_d = st.is_dir
+                    if !is_d { sz = st.size }
+                } else {
+                    is_d = xuos_has_telemetry_child(&child)
+                }
+                xuos_push_dir_item_uniq($&out, nm, is_d, !is_d && xuos_is_exec_path(&child, &nm), sz)
+            }
+        }
     }
-    << []ShellDirItem{}
+    << out
 }
 
 pub fn shell_fs_lstat_entry(full_path &string, disp_name &string, ok $&bool) ShellLsEntry {
@@ -102,14 +261,15 @@ pub fn shell_fs_lstat_entry(full_path &string, disp_name &string, ok $&bool) She
             link_target: ""
         }
     }
+    exec_f := xuos_is_exec_path(full_path, disp_name)
     *ok = true
     << ShellLsEntry{
         name: *disp_name + "",
         is_dir: false,
         is_symlink: false,
         target_is_dir: false,
-        is_exec: false,
-        mode: 33188,
+        is_exec: exec_f,
+        mode: pcore.sel_i(exec_f, 33261, 33188),
         nlink: 1,
         uid: 0,
         gid: 0,
@@ -128,7 +288,8 @@ pub fn shell_fs_list_dir_ls(path &string, include_dots bool) []ShellLsEntry {
     items := shell_fs_list_dir(path)
     for i in 0:items.len {
         is_d := items[i].is_dir
-        $m := 33188
+        is_x := items[i].is_exec
+        $m := pcore.sel_i(is_x, 33261, 33188)
         $nlk := 1
         if is_d {
             m = 16877
@@ -139,7 +300,7 @@ pub fn shell_fs_list_dir_ls(path &string, include_dots bool) []ShellLsEntry {
             is_dir: is_d,
             is_symlink: false,
             target_is_dir: false,
-            is_exec: items[i].is_exec,
+            is_exec: is_x,
             mode: m,
             nlink: nlk,
             uid: 0,
@@ -181,34 +342,70 @@ pub fn shell_fs_write(path &string, data &string, append_mode bool) bool {
 }
 
 pub fn shell_fs_mkdir(path &string, parents bool) bool {
-    _ := path
-    _ := parents
-    << false
+    if parents {
+        _ := os.mkdir_all(*path + "") >>> (err) {
+            _ := err
+            << false
+        }
+        << true
+    }
+    _ := os.mkdir(*path + "") >>> (err) {
+        _ := err
+        << false
+    }
+    << true
 }
 
 pub fn shell_fs_remove(path &string, recursive bool) bool {
-    _ := path
-    _ := recursive
-    << false
+    if recursive {
+        _ := os.remove_all(*path + "") >>> (err) {
+            _ := err
+            << plat.sys_native_vnode_unlink(path)
+        }
+        << true
+    }
+    _ := os.remove(*path + "") >>> (err) {
+        _ := err
+        << plat.sys_native_vnode_unlink(path)
+    }
+    << true
 }
 
 pub fn shell_fs_rename(src &string, dst &string) bool {
-    _ := src
-    _ := dst
-    << false
+    ok := xuos_rename_safe(*src + "", *dst + "")
+    if ok >= 0 { << true }
+    if shell_fs_is_dir(src) { << false }
+    sentinel := "__XUOS_NO_FILE__"
+    body := plat.try_read(*src + "", sentinel + "")
+    if body == sentinel { << false }
+    if !plat.atomic_write_file(*dst + "", body) { << false }
+    << shell_fs_remove(src, false)
 }
 
 pub fn shell_look_path(cmd &string, path_env &string) string {
-    _ := cmd
     _ := path_env
+    if cmd.len == 0 { << "" }
+    if pcore.index_of_byte(cmd, 47, 0) >= 0 {
+        if shell_fs_exists(cmd) && !shell_fs_is_dir(cmd) { << *cmd + "" }
+        << ""
+    }
+    cand := "/bin/" + *cmd
+    if shell_fs_exists(&cand) && !shell_fs_is_dir(&cand) { << cand }
     << ""
 }
 
 pub fn shell_list_path_commands(path_env &string, prefix &string, max_items int) []string {
     _ := path_env
-    _ := prefix
-    _ := max_items
-    << []string{}
+    $out := []string{}
+    if max_items <= 0 { << out }
+    items := shell_fs_list_dir(&"/bin")
+    for i in 0:items.len {
+        if out.len >= max_items { <- }
+        if !items[i].is_dir && pcore.starts_with(&items[i].name, *prefix + "") {
+            out.push(items[i].name + "")
+        }
+    }
+    << out
 }
 
 pub fn shell_exec_external(
@@ -221,13 +418,62 @@ pub fn shell_exec_external(
     out_stdout $&string,
     out_stderr $&string
 ) int {
-    _ := prog_path
-    _ := argv
     _ := cwd
     _ := env_keys
     _ := env_vals
     _ := stdin_data
     *out_stdout = ""
-    *out_stderr = "xush: external exec unsupported in standalone Ring-3 XUOS mode"
-    << 127
+    *out_stderr = ""
+    $cmdline := *prog_path + ""
+    for i in 1:argv.len {
+        cmdline = cmdline + " " + argv[i]
+    }
+    if !plat.sys_native_exec_subapp(&cmdline) {
+        *out_stderr = "xush: exec failed: " + cmdline + "\n"
+        << 127
+    }
+    raw := plat.sys_native_telemetry(2)
+    if raw.len == 0 { << 0 }
+    lines := strings.split(&raw, "\n")
+    $rc := 0
+    $out := ""
+    $start := 0
+    if lines.len > 0 {
+        first := strings.trim_space(&lines[0])
+        if pcore.starts_with(&first, "exit=") {
+            sub := first[5 : first.len]
+            rc = pcore.parse_int_def(&sub, 0)
+            start = 1
+        }
+    }
+    for i in start:lines.len {
+        $ln := lines[i] + ""
+        while ln.len > 0 && (ln[ln.len - 1] & 255) == 13 {
+            ln = ln[0 : ln.len - 1]
+        }
+        if i == lines.len - 1 && ln.len == 0 { -> }
+        if out.len > 0 { out.push_byte(10) }
+        out = out + ln
+    }
+    if out.len > 0 { out.push_byte(10) }
+    *out_stdout = out
+    << rc
+}
+
+pub fn shell_now_unix_sec() int {
+    << int(plat.sys_native_clock_ns() / u64(1000000000))
+}
+
+pub fn shell_now_format(utc bool, layout &string) string {
+    t := time.now_time()
+    if utc {
+        loc := time.utc()
+        << t.format_in(layout, &loc)
+    }
+    loc := time.local()
+    << t.format_in(layout, &loc)
+}
+
+pub fn shell_sleep_ms(ms int) {
+    plat.platform_sleep_ms(ms)
 }

@@ -1,0 +1,567 @@
+@prompt/shell
+
+pcore #prompt/core
+plat #prompt/platform
+#strings
+
+// Modern cross-platform built-in commands: fd, tree, du, trash, pack, unpack, take/mkcd, z, and space-safe xargs.
+
+fn xush_dirs_file_path() string {
+    base := plat.platform_data_dir()
+    << plat.plat_join_path(&base, &"xush_dirs")
+}
+
+pub fn load_xush_dirs(e $&ShellEnv) {
+    fp := xush_dirs_file_path()
+    raw := plat.try_read(fp, "")
+    if raw.len == 0 { << }
+    lines := split_lines_preserve(&raw)
+    for i in 0:lines.len {
+        ln := lines[i]
+        tab := pcore.index_of_byte(&ln, 9, 0)
+        if tab <= 0 || tab + 1 >= ln.len { -> }
+        sc_s := ln[0:tab]
+        p := ln[tab + 1 : ln.len]
+        sc := pcore.parse_int_def(&sc_s, 1)
+        if sc > 0 && p.len > 0 && e.z_paths.len < 128 {
+            e.z_paths.push(p)
+            e.z_scores.push(sc)
+        }
+    }
+}
+
+fn save_xush_dirs(e &ShellEnv) {
+    $data := ""
+    for i in 0:e.z_paths.len {
+        data = data + str(e.z_scores[i]) + "\t" + e.z_paths[i] + "\n"
+    }
+    _ := plat.atomic_write_file(xush_dirs_file_path(), data)
+}
+
+pub fn record_dir_visit(e $&ShellEnv) {
+    dir := e.cwd + ""
+    if dir.len == 0 { << }
+    $found := -1
+    $total := 0
+    for i in 0:e.z_paths.len {
+        total += e.z_scores[i]
+        if e.z_paths[i] == dir { found = i }
+    }
+    if found >= 0 {
+        e.z_scores[found] += 1
+    } else {
+        if e.z_paths.len >= 128 {
+            $min_i := 0
+            for i in 1:e.z_scores.len {
+                if e.z_scores[i] < e.z_scores[min_i] { min_i = i }
+            }
+            e.z_paths[min_i] = dir + ""
+            e.z_scores[min_i] = 1
+        } else {
+            e.z_paths.push(dir + "")
+            e.z_scores.push(1)
+        }
+    }
+    if total > 500 {
+        for i in 0:e.z_scores.len {
+            e.z_scores[i] = pcore.max_i(1, e.z_scores[i] / 2)
+        }
+    }
+    save_xush_dirs(e)
+}
+
+fn trash_root_dir(e &ShellEnv) string {
+    ov := e.get_var(&"PROMPT_TRASH_DIR")
+    if ov.len > 0 { << ov }
+    base := plat.platform_data_dir()
+    << plat.plat_join_path(&base, &"trash")
+}
+
+pub fn shell_move_to_trash(e &ShellEnv, path &string, out_id $&string, err_s $&string) bool {
+    if !shell_fs_exists(path) {
+        *err_s = "no such file or directory"
+        << false
+    }
+    troot := trash_root_dir(e)
+    items_dir := plat.plat_join_path(&troot, &"items")
+    if !shell_fs_mkdir(&items_dir, true) {
+        *err_s = "failed to create trash directory"
+        << false
+    }
+    man_p := plat.plat_join_path(&troot, &"manifest.txt")
+    man_old := plat.try_read(man_p + "", "")
+    $next_seq := 1
+    if man_old.len > 0 {
+        mlines := split_lines_preserve(&man_old)
+        next_seq = mlines.len + 1
+    }
+    ts := shell_now_unix_sec()
+    base := path_basename_clean(path, &"")
+    id := str(ts) + "-" + str(next_seq)
+    stored := id + "_" + base
+    dst := plat.plat_join_path(&items_dir, &stored)
+    if !shell_fs_rename(path, &dst) {
+        if !shell_copy_recursive(path, &dst) || !shell_fs_remove(path, true) {
+            *err_s = "failed to move item to trash"
+            << false
+        }
+    }
+    entry := id + "\t" + str(ts) + "\t" + *path + "\t" + stored + "\n"
+    _ := shell_fs_write(&man_p, &entry, true)
+    *out_id = id
+    << true
+}
+
+fn exec_trash(e $&ShellEnv, words &[]string, nl &string) StageExecOut {
+    troot := trash_root_dir(e)
+    items_dir := plat.plat_join_path(&troot, &"items")
+    man_p := plat.plat_join_path(&troot, &"manifest.txt")
+    if words.len < 2 || words[1] == "-l" || words[1] == "--list" {
+        raw := plat.try_read(man_p, "")
+        if raw.len == 0 {
+            << StageExecOut{stdout_s: "(trash is empty)" + *nl, stderr_s: "", exit_code: 0, should_exit: false}
+        }
+        lines := split_lines_preserve(&raw)
+        $out := ""
+        for i in 0:lines.len {
+            fs := split_fields_delim(&lines[i], 9)
+            if fs.len >= 3 {
+                out = out + fs[0] + "  " + fs[2] + *nl
+            }
+        }
+        << StageExecOut{stdout_s: out, stderr_s: "", exit_code: 0, should_exit: false}
+    }
+    if words[1] == "--empty" {
+        _ := shell_fs_remove(&items_dir, true)
+        _ := shell_fs_remove(&man_p, false)
+        << StageExecOut{stdout_s: "Trash emptied" + *nl, stderr_s: "", exit_code: 0, should_exit: false}
+    }
+    if (words[1] == "-r" || words[1] == "--restore") && words.len >= 3 {
+        query := words[2]
+        raw := plat.try_read(man_p, "")
+        if raw.len == 0 {
+            << StageExecOut{stdout_s: "", stderr_s: "trash: empty" + *nl, exit_code: 1, should_exit: false}
+        }
+        lines := split_lines_preserve(&raw)
+        $match_idx := -1
+        $i := lines.len - 1
+        while i >= 0 {
+            fs := split_fields_delim(&lines[i], 9)
+            if fs.len >= 4 {
+                orig_base := path_basename_clean(&fs[2], &"")
+                if fs[0] == query || fs[2] == query || orig_base == query {
+                    match_idx = i
+                    <-
+                }
+            }
+            i -= 1
+        }
+        if match_idx < 0 {
+            << StageExecOut{stdout_s: "", stderr_s: "trash: item not found: " + query + *nl, exit_code: 1, should_exit: false}
+        }
+        mfs := split_fields_delim(&lines[match_idx], 9)
+        src := plat.plat_join_path(&items_dir, &mfs[3])
+        dst := mfs[2]
+        parent := path_dirname_clean(&dst)
+        if parent.len > 0 && parent != "." {
+            _ := shell_fs_mkdir(&parent, true)
+        }
+        if !shell_fs_rename(&src, &dst) {
+            if !shell_copy_recursive(&src, &dst) || !shell_fs_remove(&src, true) {
+                << StageExecOut{stdout_s: "", stderr_s: "trash: failed to restore " + dst + *nl, exit_code: 1, should_exit: false}
+            }
+        }
+        $kept := ""
+        for k in 0:lines.len {
+            if k != match_idx && lines[k].len > 0 { kept = kept + lines[k] + "\n" }
+        }
+        _ := shell_fs_write(&man_p, &kept, false)
+        << StageExecOut{stdout_s: "Restored: " + dst + *nl, stderr_s: "", exit_code: 0, should_exit: false}
+    }
+    $err_s := ""
+    $out := ""
+    $ec := 0
+    for i in 1:words.len {
+        raw := words[i]
+        fp := normalize_dir_path(&e.cwd, &raw)
+        $tid := ""
+        $te := ""
+        if !shell_move_to_trash(e, &fp, $&tid, $&te) {
+            err_s = err_s + "trash: " + raw + ": " + te + *nl
+            ec = 1
+        } else {
+            out = out + "Trashed: " + raw + " (" + tid + ")" + *nl
+        }
+    }
+    << StageExecOut{stdout_s: out, stderr_s: err_s, exit_code: ec, should_exit: false}
+}
+
+fn fd_walk(
+    root &string,
+    rel_pfx &string,
+    cur_depth int,
+    max_depth int,
+    pat &string,
+    expr &string,
+    re_ok bool,
+    use_glob bool,
+    icase bool,
+    ext_f &string,
+    type_f int,
+    show_hidden bool,
+    no_ignore bool,
+    abs_out bool,
+    out $&[]string
+) {
+    if cur_depth > max_depth || out.len > 4096 { << }
+    items := shell_fs_list_dir(root)
+    for i in 0:items.len {
+        nm := items[i].name + ""
+        if nm == "." || nm == ".." { -> }
+        if !show_hidden && pcore.starts_with(&nm, ".") { -> }
+        if !no_ignore && items[i].is_dir && is_ignored_dir_name(&nm) { -> }
+        child := join_dir_child(root, &nm)
+        rel := pcore.sel_s(rel_pfx.len > 0, *rel_pfx + "/" + nm, nm + "")
+        $ok_t := true
+        if type_f == 1 && items[i].is_dir { ok_t = false }
+        if type_f == 2 && !items[i].is_dir { ok_t = false }
+        $ok_e := true
+        if ext_f.len > 0 {
+            want := "." + pcore.to_lower_ascii(ext_f)
+            nm_low := pcore.to_lower_ascii(&nm)
+            ok_e = !items[i].is_dir && pcore.ends_with(&nm_low, want + "")
+        }
+        $ok_p := true
+        if pat.len > 0 {
+            if use_glob {
+                p1 := pcore.sel_s(icase, pcore.to_lower_ascii(pat), *pat + "")
+                n1 := pcore.sel_s(icase, pcore.to_lower_ascii(&nm), nm + "")
+                ok_p = glob_match(&p1, &n1)
+            } else if re_ok {
+                ok_p = try_re_match(expr, &nm)
+            } else {
+                p1 := pcore.sel_s(icase, pcore.to_lower_ascii(pat), *pat + "")
+                n1 := pcore.sel_s(icase, pcore.to_lower_ascii(&nm), nm + "")
+                ok_p = pcore.index_of(&n1, p1 + "", 0) >= 0
+            }
+        }
+        if ok_t && ok_e && ok_p {
+            disp := pcore.sel_s(abs_out, child + "", rel + "")
+            out.push(disp)
+        }
+        if items[i].is_dir && cur_depth < max_depth {
+            fd_walk(&child, &rel, cur_depth + 1, max_depth, pat, expr, re_ok, use_glob, icase, ext_f, type_f, show_hidden, no_ignore, abs_out, out)
+        }
+    }
+}
+
+fn exec_fd(cwd &string, words &[]string, nl &string) StageExecOut {
+    $ext_f := ""
+    $type_f := 0
+    $max_depth := 32
+    $show_hidden := false
+    $no_ignore := false
+    $use_glob := false
+    $icase := true
+    $abs_out := false
+    $end_opts := false
+    $pos := []string{}
+    $i := 1
+    while i < words.len {
+        w := words[i]
+        if !end_opts && w == "--" { end_opts = true }
+        else if !end_opts && w == "-e" && i + 1 < words.len {
+            $ex := words[i + 1] + ""
+            if pcore.starts_with(&ex, ".") { ex = ex[1 : ex.len] }
+            ext_f = ex
+            i += 2  ->
+        } else if !end_opts && w == "-t" && i + 1 < words.len {
+            tv := words[i + 1]
+            if tv == "f" || tv == "file" { type_f = 1 }
+            else if tv == "d" || tv == "dir" { type_f = 2 }
+            i += 2  ->
+        } else if !end_opts && w == "-d" && i + 1 < words.len {
+            ni := i + 1
+            max_depth = pcore.max_i(1, pcore.parse_int_def(&words[ni], 32))
+            i += 2  ->
+        } else if !end_opts && pcore.starts_with(&w, "-") && w.len > 1 {
+            for k in 1:w.len {
+                ch := w[k] & 255
+                if ch == 72 { show_hidden = true }
+                else if ch == 73 { no_ignore = true }
+                else if ch == 103 { use_glob = true }
+                else if ch == 115 { icase = false }
+                else if ch == 97 { abs_out = true }
+            }
+        } else {
+            pos.push(w)
+        }
+        i += 1
+    }
+    $pat := ""
+    $root_raw := "."
+    if pos.len == 1 {
+        cand_fp := normalize_dir_path(cwd, &pos[0])
+        if shell_fs_is_dir(&cand_fp) && !pcore.starts_with(&pos[0], "*") {
+            root_raw = pos[0]
+        } else {
+            pat = pos[0]
+        }
+    } else if pos.len >= 2 {
+        pat = pos[0]
+        root_raw = pos[1]
+    }
+    root := normalize_dir_path(cwd, &root_raw)
+    if !shell_fs_is_dir(&root) {
+        << StageExecOut{stdout_s: "", stderr_s: "fd: not a directory: " + root_raw + *nl, exit_code: 1, should_exit: false}
+    }
+    expr := build_regex_expr(&pat, false, icase, false)
+    $re_ok := try_re_compile_ok(&expr)
+    if pat.len == 0 || use_glob { re_ok = false }
+    $hits := []string{}
+    fd_walk(&root, &"", 1, max_depth, &pat, &expr, re_ok, use_glob, icase, &ext_f, type_f, show_hidden, no_ignore, abs_out, $&hits)
+    sort_strings_inplace($&hits)
+    $out := ""
+    for hi in 0:hits.len { out = out + hits[hi] + *nl }
+    << StageExecOut{stdout_s: out, stderr_s: "", exit_code: 0, should_exit: false}
+}
+
+fn tree_walk(dir &string, prefix &string, depth int, max_depth int, show_hidden bool, dirs_only bool, nl &string, out $&string, ndirs $&int, nfiles $&int) {
+    if depth > max_depth { << }
+    raw := shell_fs_list_dir(dir)
+    $items := []ShellDirItem{}
+    for i in 0:raw.len {
+        nm := raw[i].name + ""
+        if nm == "." || nm == ".." { -> }
+        if !show_hidden && pcore.starts_with(&nm, ".") { -> }
+        if !show_hidden && raw[i].is_dir && is_ignored_dir_name(&nm) { -> }
+        if dirs_only && !raw[i].is_dir { -> }
+        items.push(ShellDirItem{name: nm, is_dir: raw[i].is_dir, is_exec: raw[i].is_exec, size: raw[i].size})
+    }
+    for i in 1:items.len {
+        cur := items[i]
+        $j := i - 1
+        while j >= 0 && str_gt(&items[j].name, &cur.name) {
+            items[j + 1] = items[j]
+            j -= 1
+        }
+        items[j + 1] = cur
+    }
+    for i in 0:items.len {
+        is_last := i + 1 == items.len
+        conn := pcore.sel_s(is_last, "└── ", "├── ")
+        nm := items[i].name
+        suf := pcore.sel_s(items[i].is_dir, "/", "")
+        *out = *out + *prefix + conn + nm + suf + *nl
+        if items[i].is_dir {
+            *ndirs += 1
+            if depth < max_depth {
+                child := join_dir_child(dir, &nm)
+                npfx := *prefix + pcore.sel_s(is_last, "    ", "│   ")
+                tree_walk(&child, &npfx, depth + 1, max_depth, show_hidden, dirs_only, nl, out, ndirs, nfiles)
+            }
+        } else {
+            *nfiles += 1
+        }
+    }
+}
+
+fn du_walk(path &string, depth int, max_depth int, summary bool, human bool, nl &string, out $&string) int {
+    if !shell_fs_is_dir(path) {
+        sz := pcore.max_i(0, shell_fs_size(path))
+        if !summary || depth == 0 {
+            sz_s := pcore.sel_s(human, format_ls_human_size(sz), str(sz))
+            *out = *out + sz_s + "\t" + *path + *nl
+        }
+        << sz
+    }
+    $total := 0
+    items := shell_fs_list_dir(path)
+    for i in 0:items.len {
+        nm := items[i].name + ""
+        if nm == "." || nm == ".." { -> }
+        child := join_dir_child(path, &nm)
+        if items[i].is_dir {
+            total += du_walk(&child, depth + 1, max_depth, summary, human, nl, out)
+        } else {
+            total += pcore.max_i(0, items[i].size)
+        }
+    }
+    if depth == 0 || (!summary && depth <= max_depth) {
+        sz_s := pcore.sel_s(human, format_ls_human_size(total), str(total))
+        *out = *out + sz_s + "\t" + *path + *nl
+    }
+    << total
+}
+
+// ===== Archive Pack / Unpack with Zip-Slip Protection =====
+
+pub fn (e $&ShellEnv) try_exec_modern_builtin(words &[]string, stdin_s &string, nl &string, handled $&bool) StageExecOut {
+    *handled = true
+    cmd := words[0]
+    if cmd == "fd" { << exec_fd(&e.cwd, words, nl) }
+    if cmd == "tree" {
+        $max_d := 4
+        $show_h := false
+        $dirs_only := false
+        $target := "."
+        $i := 1
+        while i < words.len {
+            w := words[i]
+            if w == "-L" && i + 1 < words.len {
+                ni := i + 1
+                max_d = pcore.max_i(1, pcore.parse_int_def(&words[ni], 4))
+                i += 2
+                ->
+            }
+            else if w == "-a" { show_h = true }
+            else if w == "-d" { dirs_only = true }
+            else { target = w }
+            i += 1
+        }
+        root := normalize_dir_path(&e.cwd, &target)
+        if !shell_fs_is_dir(&root) {
+            << StageExecOut{stdout_s: "", stderr_s: "tree: not a directory: " + target + *nl, exit_code: 1, should_exit: false}
+        }
+        $out := target + *nl
+        $nd := 0
+        $nf := 0
+        tree_walk(&root, &"", 1, max_d, show_h, dirs_only, nl, $&out, $&nd, $&nf)
+        out = out + *nl + str(nd) + " directories, " + str(nf) + " files" + *nl
+        << StageExecOut{stdout_s: out, stderr_s: "", exit_code: 0, should_exit: false}
+    }
+    if cmd == "du" {
+        $human := false
+        $summary := false
+        $max_d := 32
+        $targets := []string{}
+        $i := 1
+        while i < words.len {
+            w := words[i]
+            if w == "-d" && i + 1 < words.len {
+                ni := i + 1
+                max_d = pcore.max_i(0, pcore.parse_int_def(&words[ni], 32))
+                i += 2
+                ->
+            }
+            else if pcore.starts_with(&w, "-") && w.len > 1 {
+                for k in 1:w.len {
+                    ch := w[k] & 255
+                    if ch == 104 { human = true }
+                    else if ch == 115 { summary = true }
+                }
+            } else { targets.push(w) }
+            i += 1
+        }
+        if targets.len == 0 { targets.push(".") }
+        $out := ""
+        for ti in 0:targets.len {
+            fp := normalize_dir_path(&e.cwd, &targets[ti])
+            _ := du_walk(&fp, 0, max_d, summary, human, nl, $&out)
+        }
+        << StageExecOut{stdout_s: out, stderr_s: "", exit_code: 0, should_exit: false}
+    }
+    if cmd == "trash" { << exec_trash(e, words, nl) }
+    if cmd == "take" || cmd == "mkcd" {
+        if words.len < 2 {
+            << StageExecOut{stdout_s: "", stderr_s: cmd + ": missing directory" + *nl, exit_code: 1, should_exit: false}
+        }
+        fp := normalize_dir_path(&e.cwd, &words[1])
+        if !shell_fs_is_dir(&fp) && !shell_fs_mkdir(&fp, true) {
+            << StageExecOut{stdout_s: "", stderr_s: cmd + ": failed to create " + words[1] + *nl, exit_code: 1, should_exit: false}
+        }
+        e.oldpwd = e.cwd + ""
+        e.cwd = fp + ""
+        op_s := e.oldpwd + ""
+        cp_s := e.cwd + ""
+        e.set_var(&"OLDPWD", &op_s)
+        e.set_var(&"PWD", &cp_s)
+        record_dir_visit(e)
+        << StageExecOut{stdout_s: "", stderr_s: "", exit_code: 0, should_exit: false}
+    }
+    if cmd == "z" {
+        if words.len < 2 {
+            h := e.home_dir()
+            if h.len > 0 && shell_fs_is_dir(&h) {
+                e.oldpwd = e.cwd + ""
+                e.cwd = h + ""
+                cp_s := e.cwd + ""
+                e.set_var(&"PWD", &cp_s)
+                record_dir_visit(e)
+            }
+            << StageExecOut{stdout_s: "", stderr_s: "", exit_code: 0, should_exit: false}
+        }
+        if words[1] == "-l" {
+            $idxs := []int{}
+            for i in 0:e.z_paths.len { idxs.push(i) }
+            for i in 1:idxs.len {
+                cur := idxs[i]
+                $j := i - 1
+                while j >= 0 && e.z_scores[idxs[j]] < e.z_scores[cur] {
+                    idxs[j + 1] = idxs[j]
+                    j -= 1
+                }
+                idxs[j + 1] = cur
+            }
+            $out := ""
+            for i in 0:idxs.len {
+                k := idxs[i]
+                out = out + str(e.z_scores[k]) + "\t" + e.z_paths[k] + *nl
+            }
+            << StageExecOut{stdout_s: out, stderr_s: "", exit_code: 0, should_exit: false}
+        }
+        if words[1] == "-c" {
+            $np := []string{}
+            $ns := []int{}
+            for i in 0:e.z_paths.len {
+                if shell_fs_is_dir(&e.z_paths[i]) {
+                    np.push(e.z_paths[i] + "")
+                    ns.push(e.z_scores[i])
+                }
+            }
+            e.z_paths = np
+            e.z_scores = ns
+            save_xush_dirs(e)
+            << StageExecOut{stdout_s: "", stderr_s: "", exit_code: 0, should_exit: false}
+        }
+        $best_i := -1
+        $best_sc := -1
+        for i in 0:e.z_paths.len {
+            p_low := pcore.to_lower_ascii(&e.z_paths[i])
+            $all_ok := true
+            for wi in 1:words.len {
+                ql := pcore.to_lower_ascii(&words[wi])
+                if pcore.index_of(&p_low, ql + "", 0) < 0 { all_ok = false  <- }
+            }
+            if all_ok && shell_fs_is_dir(&e.z_paths[i]) && e.z_scores[i] > best_sc {
+                best_sc = e.z_scores[i]
+                best_i = i
+            }
+        }
+        if best_i >= 0 {
+            target := e.z_paths[best_i] + ""
+            e.oldpwd = e.cwd + ""
+            e.cwd = target + ""
+            op_s := e.oldpwd + ""
+            cp_s := e.cwd + ""
+            e.set_var(&"OLDPWD", &op_s)
+            e.set_var(&"PWD", &cp_s)
+            record_dir_visit(e)
+            << StageExecOut{stdout_s: "", stderr_s: "", exit_code: 0, should_exit: false}
+        }
+        direct := normalize_dir_path(&e.cwd, &words[1])
+        if shell_fs_is_dir(&direct) {
+            e.oldpwd = e.cwd + ""
+            e.cwd = direct + ""
+            op_s := e.oldpwd + ""
+            cp_s := e.cwd + ""
+            e.set_var(&"OLDPWD", &op_s)
+            e.set_var(&"PWD", &cp_s)
+            record_dir_visit(e)
+            << StageExecOut{stdout_s: "", stderr_s: "", exit_code: 0, should_exit: false}
+        }
+        << StageExecOut{stdout_s: "", stderr_s: "z: no matching directory for " + words[1] + *nl, exit_code: 1, should_exit: false}
+    }
+    *handled = false
+    << StageExecOut{stdout_s: "", stderr_s: "", exit_code: 0, should_exit: false}
+}

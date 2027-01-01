@@ -111,7 +111,31 @@ fn expand_dollar_at(env $&ShellEnv, src &string, idx_in int, out_next $&int) str
         }
         << joined
     }
-    if c0 == 40 { // $(cmd)
+    if c0 == 40 { // $((expr)) or $(cmd)
+        if i + 1 < src.len && ((*src)[i + 1] & 255) == 40 {
+            $depth := 2
+            $j := i + 2
+            while j < src.len && depth > 0 {
+                ch := (*src)[j] & 255
+                if ch == 40 { depth += 1 }
+                else if ch == 41 {
+                    depth -= 1
+                    if depth == 0 { <- }
+                }
+                j += 1
+            }
+            if j > i + 2 && ((*src)[j - 1] & 255) == 41 {
+                inner := (*src)[i + 2 : j - 1]
+                *out_next = pcore.min_i(src.len, j + 1)
+                $aok := true
+                av := eval_arith_expr(env, &inner, $&aok)
+                if !aok {
+                    env.nounset_err = "xush: arithmetic error: " + inner
+                    << ""
+                }
+                << str(av)
+            }
+        }
         $depth := 1
         $j := i + 1
         $quote := 0
@@ -156,6 +180,7 @@ fn expand_dollar_at(env $&ShellEnv, src &string, idx_in int, out_next $&int) str
         *out_next = pcore.min_i(src.len, j + 1)
         if expr == "#" { << str(env.pos_args.len) }
         if expr == "?" { << str(env.last_exit) }
+        if expr == "PIPESTATUS" { << env.format_pipestatus() }
         col_idx := pcore.index_of_byte(&expr, 58, 0)
         if col_idx > 0 && col_idx + 1 < expr.len {
             vname := expr[0:col_idx]
@@ -175,12 +200,21 @@ fn expand_dollar_at(env $&ShellEnv, src &string, idx_in int, out_next $&int) str
                 if cur_v.len > 0 { << rhs }
                 << ""
             }
+            if op == 63 { // :?
+                if cur_v.len > 0 { << cur_v }
+                env.nounset_err = "xush: " + vname + ": " + pcore.sel_s(rhs.len > 0, rhs + "", "parameter null or not set")
+                << ""
+            }
         }
         // ${#VAR} length
         if pcore.starts_with(&expr, "#") && expr.len > 1 {
             vn := expr[1:expr.len]
             vv := env.get_var(&vn)
             << str(vv.len)
+        }
+        if env.opt_nounset && !env.has_var(&expr) && env.nounset_err.len == 0 {
+            env.nounset_err = "xush: " + expr + ": unbound variable"
+            << ""
         }
         << env.get_var(&expr)
     }
@@ -191,6 +225,11 @@ fn expand_dollar_at(env $&ShellEnv, src &string, idx_in int, out_next $&int) str
         }
         vname := (*src)[i:j]
         *out_next = j
+        if vname == "PIPESTATUS" { << env.format_pipestatus() }
+        if env.opt_nounset && !env.has_var(&vname) && env.nounset_err.len == 0 {
+            env.nounset_err = "xush: " + vname + ": unbound variable"
+            << ""
+        }
         << env.get_var(&vname)
     }
     *out_next = i
@@ -207,19 +246,34 @@ fn flush_word_tok(toks $&[]ShellToken, cur $&string, in_word $&bool, was_quoted 
     }
 }
 
+fn update_dbl_bracket_state(toks &[]ShellToken, in_db $&bool) {
+    if toks.len == 0 { << }
+    last := toks[toks.len - 1]
+    if last.kind == TOK_WORD && !last.quoted {
+        if last.text == "[[" { *in_db = true }
+        else if *in_db && last.text == "]]" { *in_db = false }
+    }
+}
+
 pub fn tokenize_and_expand(env $&ShellEnv, line &string) []ShellToken {
     $toks := []ShellToken{}
     $cur := ""
     $in_word := false
     $was_quoted := false
     $assign_eq := false
+    $in_db := false
     $i := 0
     n := line.len
 
     while i < n {
         c := (*line)[i] & 255
+        if c == 13 {
+            i += 1
+            ->
+        }
         if c == 32 || c == 9 {
             flush_word_tok($&toks, $&cur, $&in_word, $&was_quoted, $&assign_eq)
+            update_dbl_bracket_state(&toks, $&in_db)
             i += 1
             ->
         }
@@ -229,10 +283,16 @@ pub fn tokenize_and_expand(env $&ShellEnv, line &string) []ShellToken {
         // Redirection and control operators when unquoted
         if c == 124 { // '|' or '||'
             flush_word_tok($&toks, $&cur, $&in_word, $&was_quoted, $&assign_eq)
+            update_dbl_bracket_state(&toks, $&in_db)
             if i + 1 < n && ((*line)[i + 1] & 255) == 124 {
-                toks.push(ShellToken{kind: TOK_OR, text: "||", quoted: false, assign_eq: false})
+                if in_db {
+                    toks.push(ShellToken{kind: TOK_WORD, text: "||", quoted: true, assign_eq: false})
+                } else {
+                    toks.push(ShellToken{kind: TOK_OR, text: "||", quoted: false, assign_eq: false})
+                }
                 i += 2
             } else {
+                in_db = false
                 toks.push(ShellToken{kind: TOK_PIPE, text: "|", quoted: false, assign_eq: false})
                 i += 1
             }
@@ -240,18 +300,24 @@ pub fn tokenize_and_expand(env $&ShellEnv, line &string) []ShellToken {
         }
         if c == 38 && i + 1 < n && ((*line)[i + 1] & 255) == 38 { // '&&'
             flush_word_tok($&toks, $&cur, $&in_word, $&was_quoted, $&assign_eq)
-            toks.push(ShellToken{kind: TOK_AND, text: "&&", quoted: false, assign_eq: false})
+            update_dbl_bracket_state(&toks, $&in_db)
+            if in_db {
+                toks.push(ShellToken{kind: TOK_WORD, text: "&&", quoted: true, assign_eq: false})
+            } else {
+                toks.push(ShellToken{kind: TOK_AND, text: "&&", quoted: false, assign_eq: false})
+            }
             i += 2
             ->
         }
         if c == 59 { // ';'
             flush_word_tok($&toks, $&cur, $&in_word, $&was_quoted, $&assign_eq)
+            in_db = false
             toks.push(ShellToken{kind: TOK_SEMI, text: ";", quoted: false, assign_eq: false})
             i += 1
             ->
         }
         // '2>' / '2>>' / '2>&1' when '2' starts a token
-        if !in_word && c == 50 && i + 1 < n && ((*line)[i + 1] & 255) == 62 {
+        if !in_db && !in_word && c == 50 && i + 1 < n && ((*line)[i + 1] & 255) == 62 {
             if i + 3 < n && ((*line)[i + 2] & 255) == 38 && ((*line)[i + 3] & 255) == 49 {
                 toks.push(ShellToken{kind: TOK_REDIR_ERR_TO_OUT, text: "2>&1", quoted: false, assign_eq: false})
                 i += 4
@@ -268,7 +334,11 @@ pub fn tokenize_and_expand(env $&ShellEnv, line &string) []ShellToken {
         }
         if c == 62 { // '>' or '>>'
             flush_word_tok($&toks, $&cur, $&in_word, $&was_quoted, $&assign_eq)
-            if i + 1 < n && ((*line)[i + 1] & 255) == 62 {
+            update_dbl_bracket_state(&toks, $&in_db)
+            if in_db {
+                toks.push(ShellToken{kind: TOK_WORD, text: ">", quoted: true, assign_eq: false})
+                i += 1
+            } else if i + 1 < n && ((*line)[i + 1] & 255) == 62 {
                 toks.push(ShellToken{kind: TOK_REDIR_APP, text: ">>", quoted: false, assign_eq: false})
                 i += 2
             } else {
@@ -279,7 +349,12 @@ pub fn tokenize_and_expand(env $&ShellEnv, line &string) []ShellToken {
         }
         if c == 60 { // '<'
             flush_word_tok($&toks, $&cur, $&in_word, $&was_quoted, $&assign_eq)
-            toks.push(ShellToken{kind: TOK_REDIR_IN, text: "<", quoted: false, assign_eq: false})
+            update_dbl_bracket_state(&toks, $&in_db)
+            if in_db {
+                toks.push(ShellToken{kind: TOK_WORD, text: "<", quoted: true, assign_eq: false})
+            } else {
+                toks.push(ShellToken{kind: TOK_REDIR_IN, text: "<", quoted: false, assign_eq: false})
+            }
             i += 1
             ->
         }
@@ -505,6 +580,10 @@ pub fn split_top_statements(script &string) []string {
     $i := 0
     while i < script.len {
         c := (*script)[i] & 255
+        if quote == 0 && c == 13 {
+            i += 1
+            ->
+        }
         if quote != 0 {
             if c == 92 && quote == 34 && i + 1 < script.len {
                 cur.push_byte(c)
@@ -528,7 +607,7 @@ pub fn split_top_statements(script &string) []string {
             ->
         }
         if brace_depth == 0 && paren_depth == 0 && is_stmt_delim_prev(&cur) {
-            if match_kw_at(script, i, "if") || match_kw_at(script, i, "for") {
+            if match_kw_at(script, i, "if") || match_kw_at(script, i, "for") || match_kw_at(script, i, "while") {
                 cf_depth += 1
             } else if cf_depth > 0 && match_kw_at(script, i, "fi") {
                 cf_depth -= 1

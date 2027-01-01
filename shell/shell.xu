@@ -29,11 +29,29 @@ pub struct ShellEnv {
     pub pos_args []string
     pub startup_output string
     pub show_welcome bool
+    pub prompt_style int
+    pub prompt_symbol string
+    pub prompt_show_git bool
+    pub prompt_show_duration bool
+    pub last_cmd_ms int
     pub allow_pty_handoff bool
     pub pending_pty_active bool
     pub pending_pty_prog string
     pub pending_pty_args []string
     pub pending_pty_env []string
+    pub opt_errexit bool
+    pub opt_nounset bool
+    pub opt_pipefail bool
+    pub pipestatus []int
+    pub nounset_err string
+    pub loop_ctrl int
+    pub z_paths []string
+    pub z_scores []int
+    pub read_lines []string
+    pub read_idx int
+    pub xuos_wins_mask string
+    pub xuos_kill_reqs string
+    pub xuos_clip string
 }
 
 pub fn shell_env_new(initial_cwd string) ShellEnv {
@@ -43,7 +61,12 @@ pub fn shell_env_new(initial_cwd string) ShellEnv {
     if plat.platform_is_hosted() { spid = os.getpid() }
     $vkeys := ["SHELL", "TERM", "COLORTERM", "PROMPT_VERSION", "PWD"]
     $vvals := ["xush", "xterm-256color", "truecolor", pcore.PROMPT_VERSION, cwd + ""]
-    if plat.platform_is_hosted() && os.getenv("HOME").len == 0 {
+    if plat.platform_is_xuos() {
+        vkeys.push("PATH")
+        vvals.push("/bin:/tmp")
+        vkeys.push("HOME")
+        vvals.push("/tmp")
+    } else if plat.platform_is_hosted() && os.getenv("HOME").len == 0 {
         ph := plat.platform_home_dir()
         if ph.len > 0 {
             vkeys.push("HOME")
@@ -76,14 +99,53 @@ pub fn shell_env_new(initial_cwd string) ShellEnv {
         pos_args: []string{},
         startup_output: "",
         show_welcome: true,
+        prompt_style: pcore.PROMPT_STYLE_CLASSIC,
+        prompt_symbol: "❯",
+        prompt_show_git: true,
+        prompt_show_duration: true,
+        last_cmd_ms: 0,
         allow_pty_handoff: false,
         pending_pty_active: false,
         pending_pty_prog: "",
         pending_pty_args: []string{},
-        pending_pty_env: []string{}
+        pending_pty_env: []string{},
+        opt_errexit: false,
+        opt_nounset: false,
+        opt_pipefail: false,
+        pipestatus: []int{},
+        nounset_err: "",
+        loop_ctrl: 0,
+        z_paths: []string{},
+        z_scores: []int{},
+        read_lines: []string{},
+        read_idx: 0,
+        xuos_wins_mask: "",
+        xuos_kill_reqs: "",
+        xuos_clip: ""
     }
     load_xush_startup_rc($&e)
+    load_xush_dirs($&e)
     << e
+}
+
+pub fn (e &ShellEnv) has_var(key &string) bool {
+    for i in 0:e.var_keys.len {
+        if e.var_keys[i] == *key { << true }
+    }
+    if plat.platform_is_hosted() {
+        << os.getenv(*key + "").len > 0
+    }
+    << false
+}
+
+pub fn (e &ShellEnv) format_pipestatus() string {
+    if e.pipestatus.len == 0 { << str(e.last_exit) }
+    $out := ""
+    for i in 0:e.pipestatus.len {
+        if i > 0 { out.push_byte(32) }
+        out = out + str(e.pipestatus[i])
+    }
+    << out
 }
 
 pub fn (e &ShellEnv) get_var(key &string) string {
@@ -255,116 +317,8 @@ fn (e $&ShellEnv) try_parse_func_def(stmt &string) bool {
     << true
 }
 
-// Support single/multi-clause `if COND; then BODY; [elif COND; then BODY;] [else BODY;] fi`
-fn find_kw_clause(s &string, kw string, from_idx int) int {
-    $i := from_idx
-    $quote := 0
-    while i + kw.len <= s.len {
-        c := (*s)[i] & 255
-        if quote != 0 {
-            if c == quote { quote = 0 }
-            i += 1
-            ->
-        }
-        if c == 34 || c == 39 {
-            quote = c
-            i += 1
-            ->
-        }
-        if (*s)[i : i + kw.len] == kw {
-            prev_ok := i == 0 || ((*s)[i - 1] & 255) == 32 || ((*s)[i - 1] & 255) == 9 || ((*s)[i - 1] & 255) == 59 || ((*s)[i - 1] & 255) == 10
-            end_i := i + kw.len
-            next_ok := end_i == s.len || ((*s)[end_i] & 255) == 32 || ((*s)[end_i] & 255) == 9 || ((*s)[end_i] & 255) == 59 || ((*s)[end_i] & 255) == 10
-            if prev_ok && next_ok { << i }
-        }
-        i += 1
-    }
-    << -1
-}
-
-fn strip_leading_sep(s &string) string {
-    $t := strings.trim_space(s)
-    while pcore.starts_with(&t, ";") {
-        sub := t[1:t.len]
-        t = strings.trim_space(&sub)
-    }
-    while pcore.ends_with(&t, ";") {
-        sub := t[0 : t.len - 1]
-        t = strings.trim_space(&sub)
-    }
-    << t
-}
-
-fn (e $&ShellEnv) try_eval_control_flow(stmt &string, crlf bool, handled $&bool) ShellResult {
-    *handled = false
-    if pcore.starts_with(stmt, "if ") && (pcore.ends_with(stmt, " fi") || pcore.ends_with(stmt, ";fi") || pcore.ends_with(stmt, "\nfi")) {
-        then_pos := find_kw_clause(stmt, "then", 3)
-        fi_pos := find_kw_clause(stmt, "fi", 3)
-        if then_pos > 3 && fi_pos > then_pos {
-            *handled = true
-            cond_raw := (*stmt)[3:then_pos]
-            cond_s := strip_leading_sep(&cond_raw)
-            else_pos := find_kw_clause(stmt, "else", then_pos + 4)
-            cond_res := e.eval_line(&cond_s, crlf)
-            $out := cond_res.output
-            if cond_res.exit_code == 0 {
-                end_then := pcore.sel_i(else_pos > then_pos, else_pos, fi_pos)
-                body_raw := (*stmt)[then_pos + 4 : end_then]
-                body_s := strip_leading_sep(&body_raw)
-                bres := e.eval_line(&body_s, crlf)
-                << ShellResult{output: out + bres.output, exit_code: bres.exit_code, should_exit: bres.should_exit}
-            } else if else_pos > then_pos && else_pos < fi_pos {
-                ebody_raw := (*stmt)[else_pos + 4 : fi_pos]
-                ebody_s := strip_leading_sep(&ebody_raw)
-                eres := e.eval_line(&ebody_s, crlf)
-                << ShellResult{output: out + eres.output, exit_code: eres.exit_code, should_exit: eres.should_exit}
-            }
-            e.last_exit = 0
-            << ShellResult{output: out, exit_code: 0, should_exit: false}
-        }
-    }
-    if pcore.starts_with(stmt, "for ") && (pcore.ends_with(stmt, " done") || pcore.ends_with(stmt, ";done") || pcore.ends_with(stmt, "\ndone")) {
-        in_pos := find_kw_clause(stmt, "in", 4)
-        do_pos := find_kw_clause(stmt, "do", 4)
-        done_pos := find_kw_clause(stmt, "done", 4)
-        if in_pos > 4 && do_pos > in_pos && done_pos > do_pos {
-            vraw := (*stmt)[4:in_pos]
-            vname := strings.trim_space(&vraw)
-            if is_valid_ident(&vname) {
-                *handled = true
-                items_raw := (*stmt)[in_pos + 2 : do_pos]
-                items_clean := strip_leading_sep(&items_raw)
-                itoks := tokenize_and_expand(e, &items_clean)
-                $vals := []string{}
-                for ti in 0:itoks.len {
-                    if itoks[ti].kind == TOK_WORD {
-                        if itoks[ti].quoted {
-                            vals.push(itoks[ti].text + "")
-                        } else {
-                            g := expand_glob_word(&e.cwd, &itoks[ti].text)
-                            for gi in 0:g.len { vals.push(g[gi]) }
-                        }
-                    }
-                }
-                body_raw := (*stmt)[do_pos + 2 : done_pos]
-                body_s := strip_leading_sep(&body_raw)
-                $acc_out := ""
-                $last_ec := 0
-                for vi in 0:vals.len {
-                    e.set_var(&vname, &vals[vi])
-                    bres := e.eval_line(&body_s, crlf)
-                    acc_out = acc_out + bres.output
-                    last_ec = bres.exit_code
-                    if bres.should_exit {
-                        << ShellResult{output: acc_out, exit_code: last_ec, should_exit: true}
-                    }
-                }
-                e.last_exit = last_ec
-                << ShellResult{output: acc_out, exit_code: last_ec, should_exit: false}
-            }
-        }
-    }
-    << ShellResult{output: "", exit_code: 0, should_exit: false}
+fn is_dev_null_path(target &string) bool {
+    << *target == "/dev/null" || pcore.to_lower_ascii(target) == "nul"
 }
 
 fn resolve_redir_path(cwd &string, target &string) string {
@@ -372,6 +326,16 @@ fn resolve_redir_path(cwd &string, target &string) string {
         << "NUL"
     }
     << normalize_dir_path(cwd, target)
+}
+
+fn dot_shorthand_target(cmd &string) string {
+    if cmd.len < 2 || cmd.len > 6 { << "" }
+    for i in 0:cmd.len {
+        if ((*cmd)[i] & 255) != 46 { << "" }
+    }
+    $out := ".."
+    for _ in 2:cmd.len { out = out + "/.." }
+    << out
 }
 
 fn (e $&ShellEnv) exec_simple_stage(sc &SimpleCmd, stdin_in &string, crlf bool) StageExecOut {
@@ -388,6 +352,10 @@ fn (e $&ShellEnv) exec_simple_stage(sc &SimpleCmd, stdin_in &string, crlf bool) 
     $eff_stdin := *stdin_in + ""
     for ri in 0:sc.redirs.len {
         if sc.redirs[ri].kind == TOK_REDIR_IN {
+            if is_dev_null_path(&sc.redirs[ri].target) {
+                eff_stdin = ""
+                ->
+            }
             fp := resolve_redir_path(&e.cwd, &sc.redirs[ri].target)
             sentinel := "__REDIR_IN_ERR__"
             data := plat.try_read(fp, sentinel + "")
@@ -398,11 +366,12 @@ fn (e $&ShellEnv) exec_simple_stage(sc &SimpleCmd, stdin_in &string, crlf bool) 
         }
     }
 
-    // Glob expand unquoted words
+    // Glob expand unquoted words (skip glob expansion inside `[[ ... ]]`)
+    is_dbl_bracket := sc.words.len > 0 && sc.words[0] == "[["
     $argv := []string{}
     for wi in 0:sc.words.len {
         w := sc.words[wi]
-        if sc.word_quoted[wi] {
+        if sc.word_quoted[wi] || is_dbl_bracket {
             argv.push(w)
         } else {
             expanded := expand_glob_word(&e.cwd, &w)
@@ -460,12 +429,38 @@ fn (e $&ShellEnv) exec_simple_stage(sc &SimpleCmd, stdin_in &string, crlf bool) 
                 should_exit: false
             }
         } else {
-            esc := pcore.esc()
-            res = StageExecOut{
-                stdout_s: "",
-                stderr_s: esc + "[38;2;244;63;94mxush: command not found: " + cmd_name + esc + "[0m" + nl,
-                exit_code: 127,
-                should_exit: false
+            dot_t := dot_shorthand_target(&cmd_name)
+            $auto_cd_dir := ""
+            if dot_t.len > 0 && argv.len == 1 {
+                cand := normalize_dir_path(&e.cwd, &dot_t)
+                if shell_fs_is_dir(&cand) { auto_cd_dir = cand }
+            } else if argv.len == 1 {
+                cand := normalize_dir_path(&e.cwd, &cmd_name)
+                if shell_fs_is_dir(&cand) { auto_cd_dir = cand }
+            }
+            if auto_cd_dir.len > 0 {
+                e.oldpwd = e.cwd + ""
+                e.cwd = auto_cd_dir + ""
+                op_s := e.oldpwd + ""
+                cp_s := e.cwd + ""
+                e.set_var(&"OLDPWD", &op_s)
+                e.set_var(&"PWD", &cp_s)
+                record_dir_visit(e)
+                res = StageExecOut{stdout_s: "", stderr_s: "", exit_code: 0, should_exit: false}
+            } else {
+                esc := pcore.esc()
+                $cands := shell_builtin_names()
+                for ai in 0:e.alias_keys.len { cands.push(e.alias_keys[ai] + "") }
+                for fi in 0:e.func_names.len { cands.push(e.func_names[fi] + "") }
+                sug := suggest_closest_match(&cmd_name, &cands)
+                $hint := ""
+                if sug.len > 0 { hint = "  (did you mean: " + sug + "?)" }
+                res = StageExecOut{
+                    stdout_s: "",
+                    stderr_s: esc + "[38;2;244;63;94mxush: command not found: " + cmd_name + esc + "[0m" + hint + nl,
+                    exit_code: 127,
+                    should_exit: false
+                }
             }
         }
     }
@@ -477,6 +472,10 @@ fn (e $&ShellEnv) exec_simple_stage(sc &SimpleCmd, stdin_in &string, crlf bool) 
             res.stdout_s = res.stdout_s + res.stderr_s
             res.stderr_s = ""
         } else if rd.kind == TOK_REDIR_OUT || rd.kind == TOK_REDIR_APP {
+            if is_dev_null_path(&rd.target) {
+                res.stdout_s = ""
+                ->
+            }
             fp := resolve_redir_path(&e.cwd, &rd.target)
             clean_out := pcore.sel_s(crlf, strings.replace_all(&res.stdout_s, "\r\n", "\n"), res.stdout_s + "")
             if !shell_fs_write(&fp, &clean_out, rd.kind == TOK_REDIR_APP) {
@@ -486,6 +485,10 @@ fn (e $&ShellEnv) exec_simple_stage(sc &SimpleCmd, stdin_in &string, crlf bool) 
                 res.stdout_s = ""
             }
         } else if rd.kind == TOK_REDIR_ERR || rd.kind == TOK_REDIR_ERR_APP {
+            if is_dev_null_path(&rd.target) {
+                res.stderr_s = ""
+                ->
+            }
             fp := resolve_redir_path(&e.cwd, &rd.target)
             clean_err := pcore.sel_s(crlf, strings.replace_all(&res.stderr_s, "\r\n", "\n"), res.stderr_s + "")
             if !shell_fs_write(&fp, &clean_err, rd.kind == TOK_REDIR_ERR_APP) {
@@ -522,14 +525,52 @@ pub fn (e $&ShellEnv) eval_line(raw_line &string, crlf bool) ShellResult {
             total_out = total_out + cf_res.output
             final_ec = cf_res.exit_code
             e.last_exit = final_ec
-            if cf_res.should_exit {
-                << ShellResult{output: total_out, exit_code: final_ec, should_exit: true}
+            if cf_res.should_exit || e.loop_ctrl != 0 {
+                << ShellResult{output: total_out, exit_code: final_ec, should_exit: cf_res.should_exit}
+            }
+            if e.opt_errexit && final_ec != 0 {
+                << ShellResult{output: total_out, exit_code: final_ec, should_exit: false}
+            }
+            ->
+        }
+        $pw_lhs := ""
+        $pw_rhs := ""
+        if split_pipe_for_while(&stmt0, $&pw_lhs, $&pw_rhs) {
+            lres := e.eval_line(&pw_lhs, false)
+            $saved_rl := []string{}
+            for rli in 0:e.read_lines.len { saved_rl.push(e.read_lines[rli] + "") }
+            saved_ri := e.read_idx
+            e.read_lines = split_lines_preserve(&lres.output)
+            e.read_idx = 0
+            rres := e.eval_line(&pw_rhs, crlf)
+            e.read_lines = saved_rl
+            e.read_idx = saved_ri
+            total_out = total_out + rres.output
+            final_ec = rres.exit_code
+            e.last_exit = final_ec
+            if rres.should_exit || e.loop_ctrl != 0 {
+                << ShellResult{output: total_out, exit_code: final_ec, should_exit: rres.should_exit}
+            }
+            if e.opt_errexit && final_ec != 0 {
+                << ShellResult{output: total_out, exit_code: final_ec, should_exit: false}
             }
             ->
         }
 
         aliased := e.expand_leading_alias(&stmt0)
+        e.nounset_err = ""
         toks := tokenize_and_expand(e, &aliased)
+        if e.nounset_err.len > 0 {
+            nl_e := pcore.sel_s(crlf, "\r\n", "\n")
+            total_out = total_out + e.nounset_err + nl_e
+            e.nounset_err = ""
+            final_ec = 1
+            e.last_exit = 1
+            if e.opt_errexit {
+                << ShellResult{output: total_out, exit_code: 1, should_exit: false}
+            }
+            ->
+        }
         pipes := parse_pipelines(&toks)
         if e.allow_pty_handoff && e.recursion_depth == 0 && stmts.len == 1 && pipes.len == 1 && !pipes[0].negated && pipes[0].next_op == CHAIN_END && pipes[0].stages.len == 1 {
             sc := &pipes[0].stages[0]
@@ -588,6 +629,7 @@ pub fn (e $&ShellEnv) eval_line(raw_line &string, crlf bool) ShellResult {
                 $pipe_stderr := ""
                 $stage_ec := 0
                 $stage_exit := false
+                $pstats := []int{}
                 for st_i in 0:p.stages.len {
                     is_last := st_i + 1 == p.stages.len
                     // Intermediate pipeline stages use LF so line filters (grep/wc/head/tail) get clean UNIX lines.
@@ -595,9 +637,16 @@ pub fn (e $&ShellEnv) eval_line(raw_line &string, crlf bool) ShellResult {
                     pipe_stdin = stage_res.stdout_s
                     pipe_stderr = pipe_stderr + stage_res.stderr_s
                     stage_ec = stage_res.exit_code
-                    if stage_res.should_exit {
-                        stage_exit = true
+                    pstats.push(stage_ec)
+                    if stage_res.should_exit || e.loop_ctrl != 0 {
+                        stage_exit = stage_res.should_exit
                         <-
+                    }
+                }
+                e.pipestatus = pstats
+                if e.opt_pipefail {
+                    for pki in 0:e.pipestatus.len {
+                        if e.pipestatus[pki] != 0 { stage_ec = e.pipestatus[pki] }
                     }
                 }
                 if p.negated {
@@ -606,8 +655,11 @@ pub fn (e $&ShellEnv) eval_line(raw_line &string, crlf bool) ShellResult {
                 final_ec = stage_ec
                 e.last_exit = final_ec
                 total_out = total_out + pipe_stderr + pipe_stdin
-                if stage_exit {
-                    << ShellResult{output: total_out, exit_code: final_ec, should_exit: true}
+                if stage_exit || e.loop_ctrl != 0 {
+                    << ShellResult{output: total_out, exit_code: final_ec, should_exit: stage_exit}
+                }
+                if e.opt_errexit && final_ec != 0 && p.next_op != CHAIN_AND && p.next_op != CHAIN_OR && !p.negated {
+                    << ShellResult{output: total_out, exit_code: final_ec, should_exit: false}
                 }
             }
             skip_mode = p.next_op

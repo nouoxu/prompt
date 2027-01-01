@@ -15,7 +15,42 @@ pub fn suggest_from_history(history &[]string, line &string) string {
         }
         idx -= 1
     }
+    line_low := pcore.to_lower_ascii(line)
+    $idx2 := history.len - 1
+    while idx2 >= 0 {
+        entry := history[idx2]
+        if entry.len > line.len {
+            e_low := pcore.to_lower_ascii(&entry)
+            if pcore.starts_with(&e_low, line_low + "") {
+                << entry[line.len : entry.len]
+            }
+        }
+        idx2 -= 1
+    }
     << ""
+}
+
+// Highlights the first case-insensitive occurrence of `query` inside `line` without changing visible width.
+pub fn highlight_history_match(env &psh.ShellEnv, line &string, query &string, enable_hl bool) string {
+    if query.len == 0 || line.len == 0 {
+        << highlight_command_line(env, line, &"", enable_hl)
+    }
+    l_low := pcore.to_lower_ascii(line)
+    q_low := pcore.to_lower_ascii(query)
+    pos := pcore.index_of(&l_low, q_low + "", 0)
+    if pos < 0 || pos + query.len > line.len {
+        << highlight_command_line(env, line, &"", enable_hl)
+    }
+    esc := pcore.esc()
+    rst := esc + "[0m"
+    before := (*line)[0:pos]
+    mid := (*line)[pos : pos + query.len]
+    after := (*line)[pos + query.len : line.len]
+    $out := ""
+    if before.len > 0 { out = out + highlight_command_line(env, &before, &"", enable_hl) }
+    out = out + esc + "[1;4;38;2;255;255;255;48;2;225;29;72m" + mid + rst
+    if after.len > 0 { out = out + highlight_command_line(env, &after, &"", enable_hl) }
+    << out
 }
 
 fn is_op_byte(c int) bool {
@@ -117,10 +152,12 @@ pub fn highlight_command_line(env &psh.ShellEnv, line &string, ghost &string, en
                     // KEY=VAL assignment prefix keeps expect_cmd = true
                     out = out + esc + "[38;2;167;139;250m" + word[0 : eq + 1] + rst + word[eq + 1 : word.len]
                 } else {
-                    is_kw := word == "if" || word == "then" || word == "else" || word == "fi" || word == "for" || word == "in" || word == "do" || word == "done" || word == "fn" || word == "!"
+                    is_kw := word == "if" || word == "then" || word == "elif" || word == "else" || word == "fi" ||
+                        word == "for" || word == "while" || word == "in" || word == "do" || word == "done" ||
+                        word == "fn" || word == "break" || word == "continue" || word == "!" || word == "[[" || word == "]]"
                     if is_kw {
                         out = out + esc + "[1;38;2;167;139;250m" + word + rst
-                        if word == "then" || word == "else" || word == "do" || word == "!" {
+                        if word == "then" || word == "elif" || word == "else" || word == "do" || word == "!" {
                             expect_cmd = true
                         } else {
                             expect_cmd = false
@@ -129,7 +166,16 @@ pub fn highlight_command_line(env &psh.ShellEnv, line &string, ghost &string, en
                         out = out + esc + "[1;38;2;16;185;129m" + word + rst
                         expect_cmd = false
                     } else {
-                        out = out + esc + "[4;38;2;244;63;94m" + word + rst
+                        $is_dot_nav := word.len >= 2 && word.len <= 6
+                        for di in 0:word.len {
+                            if (word[di] & 255) != 46 { is_dot_nav = false }
+                        }
+                        auto_d := psh.normalize_dir_path(&env.cwd, &word)
+                        if is_dot_nav || psh.shell_fs_is_dir(&auto_d) {
+                            out = out + esc + "[1;38;2;56;189;248m" + word + rst
+                        } else {
+                            out = out + esc + "[4;38;2;244;63;94m" + word + rst
+                        }
                         expect_cmd = false
                     }
                 }

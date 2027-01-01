@@ -1,0 +1,326 @@
+@prompt/app
+
+pcore #prompt/core
+pi18n #prompt/i18n
+prend #prompt/render
+#math
+#strings
+#ui/draw
+#ui/widgets
+
+pub struct PrefsInputHost {
+    pub grp_tab6 int
+    pub seg_prompt_style int
+    pub seg_input_style int
+    pub seg_prompt_sym int
+    pub sw_hist_sub int
+    pub sw_import_hist int
+    pub sw_show_git int
+    pub sw_show_dur int
+    pub sw_inp_hl int
+    pub sw_inp_sug int
+    pub lbl_preview int
+    pub inp_tmpl int
+    pub btn_tmpl_apply int
+    pub btn_tmpl_reset int
+}
+
+pub fn prefs_input_host_empty() PrefsInputHost {
+    << PrefsInputHost{
+        grp_tab6: 0,
+        seg_prompt_style: 0,
+        seg_input_style: 0,
+        seg_prompt_sym: 0,
+        sw_hist_sub: 0,
+        sw_import_hist: 0,
+        sw_show_git: 0,
+        sw_show_dur: 0,
+        sw_inp_hl: 0,
+        sw_inp_sug: 0,
+        lbl_preview: 0,
+        inp_tmpl: 0,
+        btn_tmpl_apply: 0,
+        btn_tmpl_reset: 0
+    }
+}
+
+pub fn prefs_locale_to_seg(loc int) int {
+    if loc == pi18n.LOCALE_ZH { << 0 }
+    if loc == pi18n.LOCALE_EN { << 1 }
+    << 2
+}
+
+pub fn prefs_scrollback_to_idx(lines int) int {
+    if lines >= 50000 { << 2 }
+    if lines >= 10000 { << 1 }
+    << 0
+}
+
+pub fn prefs_osc52_to_idx(mode &string) int {
+    if *mode == "read-write" { << 2 }
+    if *mode == "write-only" { << 1 }
+    << 0
+}
+
+pub fn prefs_font_idx(app &PromptApp, fams &[]string) int {
+    cur := pcore.to_lower_ascii(&app.cfg.font_family)
+    for i in 0:fams.len {
+        if pcore.to_lower_ascii(&fams[i]) == cur { << i }
+    }
+    << 0
+}
+
+fn prompt_symbol_to_seg(sym &string) int {
+    if *sym == "➜" { << 1 }
+    if *sym == "λ" { << 2 }
+    if *sym == "$" { << 3 }
+    if *sym == "»" { << 4 }
+    << 0
+}
+
+fn prompt_seg_to_symbol(idx int) string {
+    if idx == 1 { << "➜" }
+    if idx == 2 { << "λ" }
+    if idx == 3 { << "$" }
+    if idx == 4 { << "»" }
+    << "❯"
+}
+
+pub fn prompt_preview_text(cfg &pcore.PromptConfig) string {
+    $sym := cfg.prompt_symbol + ""
+    if sym.len == 0 { sym = "❯" }
+    if cfg.xush_prompt.len > 0 || cfg.prompt_style == pcore.PROMPT_STYLE_CUSTOM {
+        $t := cfg.xush_prompt + ""
+        if t.len == 0 { t = "\\u@\\h:\\w\\G \\$ " }
+        << "自定义模板: " + t
+    }
+    $git_s := ""
+    if cfg.prompt_show_git { git_s = "   main" }
+    $dur_s := ""
+    if cfg.prompt_show_duration { dur_s = "  142ms" }
+    if cfg.prompt_style == pcore.PROMPT_STYLE_POWERLINE {
+        << "[ ● xush  ~/work" + git_s + dur_s + "  ] " + sym + " git status"
+    }
+    if cfg.prompt_style == pcore.PROMPT_STYLE_MINIMAL {
+        << "~/work" + git_s + dur_s + " " + sym + " git status"
+    }
+    if cfg.prompt_style == pcore.PROMPT_STYLE_TWOLINE {
+        << "╭─ ● xush  ~/work" + git_s + dur_s + "   ╰─ " + sym + " git status"
+    }
+    << "● xush:~/work" + git_s + dur_s + " " + sym + " git status"
+}
+
+pub fn (a $&PromptApp) apply_prompt_template_input() {
+    trimmed := strings.trim_space(&a.prompt_tmpl_buf)
+    a.cfg.xush_prompt = trimmed + ""
+    if trimmed.len > 0 {
+        a.cfg.prompt_style = pcore.PROMPT_STYLE_CUSTOM
+    } else if a.cfg.prompt_style == pcore.PROMPT_STYLE_CUSTOM {
+        a.cfg.prompt_style = pcore.PROMPT_STYLE_CLASSIC
+    }
+    a.prompt_tmpl_editing = false
+    a.propagate_config_to_panes()
+    a.mark_config_changed()
+    a.show_toast(pi18n.tr(a.locale, "tab_input"), pcore.sel_s(trimmed.len > 0, trimmed, "default"))
+}
+
+pub fn prefs_build_tab6(s $&widgets.Screen, h $&PrefsWidgetHost, app &PromptApp, pw int) {
+    th := &app.theme
+    loc := app.locale
+    fw := f64(pw)
+    iw := fw - 40.0
+    g := w_group(s)
+    w_place(s, g, 0, 0.0, 0.0, fw, 548.0)
+
+    c1 := w_card(s)
+    prend.patch_group_card(s, c1, th)
+    w_place(s, c1, g, 20.0, 92.0, iw, 144.0)
+
+    _ := w_label(s, g, pi18n.tr3(loc, "提示符风格", "プロンプト", "Prompt Style"), 12.0, true, 500, th.muted_rgb, 0.0, 36.0, 108.0, 96.0, 30.0)
+    ps_opts := [
+        pi18n.tr3(loc, "经典", "標準", "Classic"),
+        pi18n.tr3(loc, "胶囊", "パワー", "Power"),
+        pi18n.tr3(loc, "极简", "最小", "Minimal"),
+        pi18n.tr3(loc, "双行", "二行", "TwoLine"),
+        pi18n.tr3(loc, "自定义", "任意", "Custom")
+    ]
+    seg_ps := w_segmented(s, &ps_opts, pcore.clamp_i(app.cfg.prompt_style, 0, 4))
+    w_place(s, seg_ps, g, 138.0, 108.0, iw - 158.0, 30.0)
+
+    _ := w_label(s, g, pi18n.tr3(loc, "输入区样式", "入力欄装飾", "Input Area"), 12.0, true, 500, th.muted_rgb, 0.0, 36.0, 150.0, 96.0, 30.0)
+    ia_opts := [
+        pi18n.tr3(loc, "无边框", "なし", "Plain"),
+        pi18n.tr3(loc, "柔光栏", "淡帯", "Tint"),
+        pi18n.tr3(loc, "卡片框", "カード", "Card"),
+        pi18n.tr3(loc, "底线", "下線", "Underline")
+    ]
+    seg_ia := w_segmented(s, &ia_opts, pcore.clamp_i(app.cfg.input_area_style, 0, 3))
+    w_place(s, seg_ia, g, 138.0, 150.0, iw - 158.0, 30.0)
+
+    _ := w_label(s, g, pi18n.tr3(loc, "提示符符号", "記号", "Symbol"), 12.0, true, 500, th.muted_rgb, 0.0, 36.0, 192.0, 96.0, 30.0)
+    sym_opts := ["❯", "➜", "λ", "$", "»"]
+    seg_sym := w_segmented(s, &sym_opts, prompt_symbol_to_seg(&app.cfg.prompt_symbol))
+    w_place(s, seg_sym, g, 138.0, 192.0, 280.0, 30.0)
+
+    c2 := w_card(s)
+    prend.patch_group_card(s, c2, th)
+    w_place(s, c2, g, 20.0, 244.0, iw, 110.0)
+
+    sw_sub := w_switch(s, pi18n.tr3(loc, "↑/↓ 子串历史搜索", "↑/↓ 部分一致履歴", "↑/↓ Substring History"), app.cfg.zle_history_substring)
+    sw_imp := w_switch(s, pi18n.tr3(loc, "导入系统历史", "システム履歴読込", "Import Shell History"), app.cfg.xush_import_shell_history)
+    sw_git := w_switch(s, pi18n.tr3(loc, "显示 Git 分支", "Git ブランチ表示", "Show Git Branch"), app.cfg.prompt_show_git)
+    sw_dur := w_switch(s, pi18n.tr3(loc, "显示命令耗时", "実行時間表示", "Show Duration"), app.cfg.prompt_show_duration)
+    sw_hl := w_switch(s, pi18n.tr3(loc, "语法高亮", "構文ハイライト", "Syntax Highlight"), app.cfg.zle_syntax_highlight)
+    sw_sug := w_switch(s, pi18n.tr3(loc, "历史幽灵联想", "履歴サジェスト", "Ghost Autosuggest"), app.cfg.zle_autosuggest)
+
+    sws := [sw_sub, sw_imp, sw_git, sw_dur, sw_hl, sw_sug]
+    for si in 0:sws.len {
+        col := si % 3
+        row := si / 3
+        w_place(s, sws[si], g, 36.0 + f64(col) * 234.0, 262.0 + f64(row) * 44.0, 222.0, 30.0)
+    }
+
+    c3 := w_card(s)
+    prend.patch_group_card(s, c3, th)
+    w_place(s, c3, g, 20.0, 362.0, iw, 126.0)
+
+    _ := w_label(s, g, pi18n.tr3(loc, "自定义提示符模板与预览", "カスタムテンプレート", "Custom Prompt Template & Preview"), 11.5, true, 600, th.muted_rgb, 0.0, 36.0, 372.0, iw - 32.0, 20.0)
+    lbl_pv := w_label(s, g, prompt_preview_text(&app.cfg), 12.0, false, 600, th.accent_rgb, 0.0, 36.0, 394.0, iw - 32.0, 24.0)
+
+    inp_t := w_input(s, app.prompt_tmpl_buf + "")
+    w_place(s, inp_t, g, 36.0, 424.0, iw - 284.0, 30.0)
+
+    btn_ap := w_vbtn(s, draw.ICON_CHECK, pi18n.tr3(loc, "应用模板", "適用", "Apply"))
+    s.set_button_variant(btn_ap, widgets.BUTTON_PRIMARY) >>> (e) {
+        _ := e.msg()
+        <<
+    }
+    w_place(s, btn_ap, g, fw - 238.0, 424.0, 102.0, 30.0)
+
+    btn_rs := w_vbtn(s, draw.ICON_REFRESH, pi18n.tr3(loc, "恢复默认", "初期化", "Reset"))
+    s.set_button_variant(btn_rs, widgets.BUTTON_SECONDARY) >>> (e) {
+        _ := e.msg()
+        <<
+    }
+    w_place(s, btn_rs, g, fw - 128.0, 424.0, 92.0, 30.0)
+
+    _ := w_label(s, g, pi18n.tr3(loc, "占位符: \\u 用户  \\h 主机  \\w 路径  \\W 目录名  \\g 分支  \\G 徽章  \\d 耗时  \\? 状态  \\$ 符号  \\n 换行", "変数: \\u \\h \\w \\W \\g \\G \\d \\? \\$ \\n", "Tokens: \\u user  \\h host  \\w cwd  \\W base  \\g git  \\G badge  \\d dur  \\? exit  \\$ sym  \\n nl"), 10.5, true, 400, th.muted_rgb, 0.0, 36.0, 460.0, iw - 32.0, 20.0)
+
+    h.inp_ui = PrefsInputHost{
+        grp_tab6: g,
+        seg_prompt_style: seg_ps,
+        seg_input_style: seg_ia,
+        seg_prompt_sym: seg_sym,
+        sw_hist_sub: sw_sub,
+        sw_import_hist: sw_imp,
+        sw_show_git: sw_git,
+        sw_show_dur: sw_dur,
+        sw_inp_hl: sw_hl,
+        sw_inp_sug: sw_sug,
+        lbl_preview: lbl_pv,
+        inp_tmpl: inp_t,
+        btn_tmpl_apply: btn_ap,
+        btn_tmpl_reset: btn_rs
+    }
+}
+
+pub fn prefs_sync_tab6(app $&PromptApp, th &pcore.TermTheme) {
+    _ := th
+    s := $&app.prefs_ui.screen
+    ui := &app.prefs_ui.inp_ui
+    w_set_sel(s, ui.seg_prompt_style, pcore.clamp_i(app.cfg.prompt_style, 0, 4))
+    w_set_sel(s, ui.seg_input_style, pcore.clamp_i(app.cfg.input_area_style, 0, 3))
+    w_set_sel(s, ui.seg_prompt_sym, prompt_symbol_to_seg(&app.cfg.prompt_symbol))
+    w_set_toggle(s, ui.sw_hist_sub, app.cfg.zle_history_substring)
+    w_set_toggle(s, ui.sw_import_hist, app.cfg.xush_import_shell_history)
+    w_set_toggle(s, ui.sw_show_git, app.cfg.prompt_show_git)
+    w_set_toggle(s, ui.sw_show_dur, app.cfg.prompt_show_duration)
+    w_set_toggle(s, ui.sw_inp_hl, app.cfg.zle_syntax_highlight)
+    w_set_toggle(s, ui.sw_inp_sug, app.cfg.zle_autosuggest)
+    w_set_text(s, ui.lbl_preview, prompt_preview_text(&app.cfg))
+    if !app.prompt_tmpl_editing {
+        w_set_val(s, ui.inp_tmpl, app.prompt_tmpl_buf + "")
+    }
+}
+
+pub fn prefs_handle_action_tab6(app $&PromptApp, act &widgets.Action) bool {
+    id := act.id
+    kind := act.kind
+    ui := &app.prefs_ui.inp_ui
+    if id == ui.seg_prompt_style && kind == widgets.ACTION_CHANGE {
+        st := pcore.clamp_i(int(math.round(act.value)), 0, 4)
+        app.cfg.prompt_style = st
+        if st != pcore.PROMPT_STYLE_CUSTOM {
+            app.cfg.xush_prompt = ""
+            app.prompt_tmpl_buf = ""
+        }
+        app.propagate_config_to_panes()
+        app.mark_config_changed()
+        << true
+    }
+    if id == ui.seg_input_style && kind == widgets.ACTION_CHANGE {
+        app.cfg.input_area_style = pcore.clamp_i(int(math.round(act.value)), 0, 3)
+        app.mark_config_changed()
+        << true
+    }
+    if id == ui.seg_prompt_sym && kind == widgets.ACTION_CHANGE {
+        app.cfg.prompt_symbol = prompt_seg_to_symbol(int(math.round(act.value)))
+        app.propagate_config_to_panes()
+        app.mark_config_changed()
+        << true
+    }
+    if kind == widgets.ACTION_CHANGE {
+        bval := act.value > 0.5
+        if id == ui.sw_hist_sub {
+            app.cfg.zle_history_substring = bval
+            app.propagate_config_to_panes()
+            << true
+        }
+        if id == ui.sw_import_hist {
+            app.cfg.xush_import_shell_history = bval
+            app.propagate_config_to_panes()
+            << true
+        }
+        if id == ui.sw_show_git {
+            app.cfg.prompt_show_git = bval
+            app.propagate_config_to_panes()
+            << true
+        }
+        if id == ui.sw_show_dur {
+            app.cfg.prompt_show_duration = bval
+            app.propagate_config_to_panes()
+            << true
+        }
+        if id == ui.sw_inp_hl {
+            app.cfg.zle_syntax_highlight = bval
+            app.propagate_config_to_panes()
+            << true
+        }
+        if id == ui.sw_inp_sug {
+            app.cfg.zle_autosuggest = bval
+            app.propagate_config_to_panes()
+            << true
+        }
+    }
+    if id == ui.btn_tmpl_apply && kind == widgets.ACTION_ACTIVATE {
+        app.apply_prompt_template_input()
+        << true
+    }
+    if id == ui.btn_tmpl_reset && kind == widgets.ACTION_ACTIVATE {
+        app.cfg.prompt_style = pcore.PROMPT_STYLE_CLASSIC
+        app.cfg.input_area_style = pcore.INPUT_AREA_TINT
+        app.cfg.prompt_symbol = "❯"
+        app.cfg.xush_prompt = ""
+        app.cfg.prompt_show_git = true
+        app.cfg.prompt_show_duration = true
+        app.cfg.zle_history_substring = true
+        app.cfg.xush_import_shell_history = true
+        app.prompt_tmpl_buf = ""
+        app.prompt_tmpl_editing = false
+        app.propagate_config_to_panes()
+        app.mark_config_changed()
+        app.show_toast(pi18n.tr(app.locale, "tab_input"), "Reset input area & prompt defaults")
+        << true
+    }
+    << false
+}

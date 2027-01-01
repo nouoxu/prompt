@@ -105,7 +105,7 @@ pub fn platform_resolved_config_path(cfg &pcore.PromptConfig) string {
 }
 
 pub fn platform_host_locale_get() string {
-    if xu_target_os() == PLAT_XUOS { << "zh-CN" }
+    if xu_target_os() == PLAT_XUOS { << locale_native_get() }
     vars := ["PROMPT_LOCALE", "LC_ALL", "LC_MESSAGES", "LANG"]
     for i in 0:vars.len {
         raw := strings.trim_space(&os.getenv(vars[i] + ""))
@@ -180,6 +180,8 @@ pub fn platform_load_config_at(explicit_path string) pcore.PromptConfig {
         } else if !cfg.locale_explicit {
             cfg.locale_tag = platform_host_locale_get()
         }
+    } else if !cfg.locale_explicit {
+        cfg.locale_tag = platform_host_locale_get()
     }
     << cfg
 }

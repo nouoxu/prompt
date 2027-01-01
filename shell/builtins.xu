@@ -12,14 +12,23 @@ pub struct StageExecOut {
 }
 
 pub fn shell_builtin_names() []string {
-    << [
-        "alias", "box", "cat", "cd", "clear", "clip", "cp", "dirs", "echo",
-        "env", "exit", "export", "false", "grep", "head", "help", "history",
-        "ls", "mark", "mkdir", "mv", "notify", "palette", "popd", "printf",
-        "pushd", "pwd", "rm", "source", "status", "tail", "test", "touch",
-        "true", "type", "ui", "unalias", "uname", "unset", "version", "wc",
-        "which", "[", "."
+    $names := [
+        "alias", "basename", "box", "break", "cat", "cd", "clear", "clip",
+        "command", "continue", "cp", "cut", "date", "dirname", "dirs", "du",
+        "echo", "env", "exit", "export", "false", "fd", "grep", "head",
+        "help", "history", "json", "ls", "mark", "mkcd", "mkdir", "mv",
+        "notify", "pack", "palette", "popd", "printf", "pushd", "pwd", "read",
+        "realpath", "replace", "rm", "sd", "seq", "set", "sha256", "sleep",
+        "sort", "source", "status", "tail", "take", "tee", "test", "touch",
+        "tr", "trash", "tree", "true", "type", "ui", "unalias", "uname",
+        "uniq", "unpack", "unset", "version", "wc", "which", "xargs", "z",
+        "[", "[[", "."
     ]
+    if plat.platform_is_xuos() {
+        xu_names := ["arch", "df", "diag", "kill", "killall", "mount", "ps", "stat", "sw_vers", "sync", "top", "xapps", "xu"]
+        for i in 0:xu_names.len { names.push(xu_names[i] + "") }
+    }
+    << names
 }
 
 pub fn is_shell_builtin_name(name &string) bool {
@@ -140,11 +149,13 @@ fn eval_ui_builtin(words &[]string, nl &string) StageExecOut {
         o = o + "  ui pad <0..48> | ui gap <0..12>    |  ui dim <0..60> | ui scrollbar <auto|always|never>" + *nl
         o = o + "  ui cursor <block|bar|underline>    |  ui gutter <on|off> | ui statusbar <on|off>" + *nl
         o = o + "  ui blink|bell|copy-select|bold-bright|highlight|autosuggest|paste-sanitize <on|off>" + *nl
+        o = o + "  ui prompt-style <classic|powerline|minimal|twoline|custom> | ui input-style <plain|tint|card|underline>" + *nl
+        o = o + "  ui prompt-symbol <sym|reset>       |  ui prompt-git|prompt-duration <on|off>" + *nl
+        o = o + "  ui history-substring|import-history <on|off> | ui xush-prompt <tmpl|reset>" + *nl
         o = o + "  ui option-meta|auto-close|confirm-paste|timestamps|welcome <on|off>" + *nl
         o = o + "  ui scrollback <128..100000>        |  ui osc52 <off|write-only|read-write>" + *nl
         o = o + "  ui shell <xush|system|/path>       |  ui title <name|reset>" + *nl
-        o = o + "  ui pin [on|off|toggle]             |  ui magnetic-snap <on|off>" + *nl
-        o = o + "  ui snap <top|bottom|left|right|tl|tr|bl|br|center|maximize|restore>" + *nl
+        o = o + "  ui pin [on|off|toggle]             |  ui hotkey <opt+space|ctrl+grave|off>" + *nl
         o = o + "  ui toolbelt|readonly <on|off>      |  ui equalize | ui export" + *nl
         o = o + "  ui bg|fg|cursor-color|selection|accent <#RRGGBB|reset>" + *nl
         o = o + "  ui ansi <0..15> <#RRGGBB|reset>    |  ui save | ui reset | ui update [check]" + *nl
@@ -174,10 +185,6 @@ fn eval_ui_builtin(words &[]string, nl &string) StageExecOut {
     if sub == "pin" && words.len == 2 {
         seq := esc + "]1337;SetProfile=kv:pin=toggle" + bel
         << StageExecOut{stdout_s: seq + "Toggled always-on-top pin" + *nl, stderr_s: "", exit_code: 0, should_exit: false}
-    }
-    if sub == "visor" && words.len == 2 {
-        seq := esc + "]1337;SetProfile=kv:snap=top" + bel
-        << StageExecOut{stdout_s: seq + "Toggled top visor snap" + *nl, stderr_s: "", exit_code: 0, should_exit: false}
     }
     if (sub == "theme" || sub == "profile") && words.len >= 3 {
         val := pcore.to_lower_ascii(&words[2])
@@ -233,22 +240,40 @@ fn eval_ui_builtin(words &[]string, nl &string) StageExecOut {
 }
 
 pub fn (e $&ShellEnv) exec_builtin(words &[]string, stdin_s &string, nl &string) StageExecOut {
+    if plat.platform_is_xuos() {
+        $xu_handled := false
+        xu_out := e.try_exec_xuos_builtin(words, nl, $&xu_handled)
+        if xu_handled { << xu_out }
+    }
     $fs_handled := false
     fs_out := e.try_exec_fs_builtin(words, stdin_s, nl, $&fs_handled)
     if fs_handled { << fs_out }
+    $tx_handled := false
+    tx_out := e.try_exec_text_builtin(words, stdin_s, nl, $&tx_handled)
+    if tx_handled { << tx_out }
+    $dt_handled := false
+    dt_out := e.try_exec_data_builtin(words, stdin_s, nl, $&dt_handled)
+    if dt_handled { << dt_out }
+    $md_handled := false
+    md_out := e.try_exec_modern_builtin(words, stdin_s, nl, $&md_handled)
+    if md_handled { << md_out }
+    $ar_handled := false
+    ar_out := e.try_exec_archive_builtin(words, stdin_s, nl, $&ar_handled)
+    if ar_handled { << ar_out }
 
     cmd := words[0]
     esc := pcore.esc()
     bel := pcore.bel()
 
     if cmd == "help" {
-        $o := esc + "[1mxush " + pcore.PROMPT_VERSION + " — Pure-Xu Interactive Shell & Pipeline Engine:" + esc + "[0m" + *nl
-        o = o + "  Navigation : pwd, cd [-|dir], pushd, popd, dirs, ls [-la]" + *nl
-        o = o + "  Pipelines  : cat, grep [-ivnc], head [-n N], tail [-n N], wc [-lwc], echo [-ne], printf" + *nl
-        o = o + "  Files      : mkdir [-p], touch, rm [-rf], cp, mv, test / [ ... ]" + *nl
-        o = o + "  Shell      : env, export, unset, alias, unalias, history, type, which, source / ." + *nl
-        o = o + "  Terminal   : ui <...>, notify <msg>, clip [text], mark, palette, box, clear, status, exit" + *nl
-        o = o + "  Operators  : cmd1 | cmd2, &&, ||, ;, >, >>, <, 2>, 2>&1, \$(...), \${VAR:-def}, if/for/fn" + *nl
+        $o := esc + "[1mxush " + pcore.PROMPT_VERSION + " — Pure-Xu Cross-Platform Modern Shell:" + esc + "[0m" + *nl
+        o = o + "  Navigation : pwd, cd [-|dir], .. / ... / Auto-CD, z [-l|-c|q], take/mkcd, pushd/popd/dirs, ls [-lahtrS]" + *nl
+        o = o + "  Find/Tree  : fd [-e/-t/-d/-H/-I/-g], tree [-L/-a/-d], du [-h/-s/-d], basename, dirname, realpath" + *nl
+        o = o + "  Text/JSON  : cat, grep [-EFivnclowrH], replace/sd [-iFp1c], sort [-rnufk], uniq [-cdui], cut, tr, tee, seq, json, sha256" + *nl
+        o = o + "  Files/Arc  : mkdir [-p], touch, rm [-rfvdt/--trash], trash [-l|-r|--empty], cp [-rv], mv [-v], pack/unpack (zip/tar/gz)" + *nl
+        o = o + "  Scripting  : xargs [-0/-n/-I/-r], set [-euo pipefail], read [-r], command [-v], test / [ ] / [[ ]], break, continue" + *nl
+        o = o + "  Shell/Util : date [-u] [+fmt], sleep [ms|s|m], env, export, unset, alias, history, type, which, source, ui, exit" + *nl
+        o = o + "  Operators  : |, &&, ||, ;, >, >>, <, 2>, 2>&1, /dev/null, \$(...), \$((...)), \${VAR:-def}, if/elif/while/for/fn" + *nl
         << StageExecOut{stdout_s: o, stderr_s: "", exit_code: 0, should_exit: false}
     }
     if cmd == "ui" { << eval_ui_builtin(words, nl) }
@@ -257,7 +282,7 @@ pub fn (e $&ShellEnv) exec_builtin(words &[]string, stdin_s &string, nl &string)
     }
     if cmd == "uname" {
         caps := plat.platform_caps()
-        << StageExecOut{stdout_s: "Prompt/" + caps.os_name + " gpu=" + caps.gpu_backend + " xu=0.21.3" + *nl, stderr_s: "", exit_code: 0, should_exit: false}
+        << StageExecOut{stdout_s: "Prompt/" + caps.os_name + " gpu=" + caps.gpu_backend + " xu=0.21.12" + *nl, stderr_s: "", exit_code: 0, should_exit: false}
     }
     if cmd == "status" {
         caps := plat.platform_caps()
@@ -287,7 +312,19 @@ pub fn (e $&ShellEnv) exec_builtin(words &[]string, stdin_s &string, nl &string)
         next_dir := normalize_dir_path(&e.cwd, &target)
         if !shell_fs_is_dir(&next_dir) {
             err_lbl := pcore.sel_s(words.len >= 2, words[pcore.min_i(1, words.len - 1)] + "", target + "")
-            << StageExecOut{stdout_s: "", stderr_s: "cd: no such directory: " + err_lbl + *nl, exit_code: 1, should_exit: false}
+            parent_d := path_dirname_clean(&next_dir)
+            items := shell_fs_list_dir(&parent_d)
+            $dnames := []string{}
+            for ii in 0:items.len {
+                if items[ii].is_dir && items[ii].name != "." && items[ii].name != ".." {
+                    dnames.push(items[ii].name + "")
+                }
+            }
+            base_miss := path_basename_clean(&next_dir, &"")
+            sug := suggest_closest_match(&base_miss, &dnames)
+            $hint := ""
+            if sug.len > 0 { hint = "  (did you mean: " + sug + "?)" }
+            << StageExecOut{stdout_s: "", stderr_s: "cd: no such directory: " + err_lbl + hint + *nl, exit_code: 1, should_exit: false}
         }
         e.oldpwd = e.cwd + ""
         e.cwd = next_dir + ""
@@ -295,6 +332,7 @@ pub fn (e $&ShellEnv) exec_builtin(words &[]string, stdin_s &string, nl &string)
         cp_s := e.cwd + ""
         e.set_var(&"OLDPWD", &op_s)
         e.set_var(&"PWD", &cp_s)
+        record_dir_visit(e)
         $out := ""
         if print_new { out = e.cwd + *nl }
         << StageExecOut{stdout_s: out, stderr_s: "", exit_code: 0, should_exit: false}
@@ -312,6 +350,7 @@ pub fn (e $&ShellEnv) exec_builtin(words &[]string, stdin_s &string, nl &string)
         e.cwd = next_dir + ""
         cp_s := e.cwd + ""
         e.set_var(&"PWD", &cp_s)
+        record_dir_visit(e)
         << StageExecOut{stdout_s: e.cwd + *nl, stderr_s: "", exit_code: 0, should_exit: false}
     }
     if cmd == "popd" {
@@ -324,6 +363,7 @@ pub fn (e $&ShellEnv) exec_builtin(words &[]string, stdin_s &string, nl &string)
         e.cwd = top + ""
         cp_s := e.cwd + ""
         e.set_var(&"PWD", &cp_s)
+        record_dir_visit(e)
         << StageExecOut{stdout_s: e.cwd + *nl, stderr_s: "", exit_code: 0, should_exit: false}
     }
     if cmd == "dirs" {
@@ -453,8 +493,28 @@ pub fn (e $&ShellEnv) exec_builtin(words &[]string, stdin_s &string, nl &string)
     }
     if cmd == "history" {
         $o := ""
-        for i in 0:e.history_log.len {
-            o = o + "  " + str(i + 1) + "  " + e.history_log[i] + *nl
+        if words.len >= 2 {
+            arg1 := words[1]
+            n_tail := pcore.parse_int_def(&arg1, -1)
+            if n_tail > 0 {
+                $start := 0
+                if e.history_log.len > n_tail { start = e.history_log.len - n_tail }
+                for i in start:e.history_log.len {
+                    o = o + "  " + str(i + 1) + "  " + e.history_log[i] + *nl
+                }
+            } else {
+                qlow := pcore.to_lower_ascii(&arg1)
+                for i in 0:e.history_log.len {
+                    hlow := pcore.to_lower_ascii(&e.history_log[i])
+                    if pcore.index_of(&hlow, qlow + "", 0) >= 0 {
+                        o = o + "  " + str(i + 1) + "  " + e.history_log[i] + *nl
+                    }
+                }
+            }
+        } else {
+            for i in 0:e.history_log.len {
+                o = o + "  " + str(i + 1) + "  " + e.history_log[i] + *nl
+            }
         }
         << StageExecOut{stdout_s: o, stderr_s: "", exit_code: 0, should_exit: false}
     }
@@ -487,6 +547,147 @@ pub fn (e $&ShellEnv) exec_builtin(words &[]string, stdin_s &string, nl &string)
     }
     if cmd == "test" || cmd == "[" {
         << StageExecOut{stdout_s: "", stderr_s: "", exit_code: eval_test_builtin(&e.cwd, words), should_exit: false}
+    }
+    if cmd == "[[" {
+        << StageExecOut{stdout_s: "", stderr_s: "", exit_code: eval_dbl_bracket(&e.cwd, words), should_exit: false}
+    }
+    if cmd == "break" {
+        e.loop_ctrl = 1
+        << StageExecOut{stdout_s: "", stderr_s: "", exit_code: 0, should_exit: false}
+    }
+    if cmd == "continue" {
+        e.loop_ctrl = 2
+        << StageExecOut{stdout_s: "", stderr_s: "", exit_code: 0, should_exit: false}
+    }
+    if cmd == "set" {
+        if words.len == 1 {
+            $o := ""
+            for i in 0:e.var_keys.len {
+                o = o + e.var_keys[i] + "=" + e.var_vals[i] + *nl
+            }
+            << StageExecOut{stdout_s: o, stderr_s: "", exit_code: 0, should_exit: false}
+        }
+        $i := 1
+        while i < words.len {
+            w := words[i]
+            if w == "--" {
+                $np := []string{}
+                for pi in (i + 1):words.len { np.push(words[pi] + "") }
+                e.pos_args = np
+                <-
+            } else if w == "-o" && i + 1 < words.len {
+                opt := words[i + 1]
+                if opt == "errexit" { e.opt_errexit = true }
+                else if opt == "nounset" { e.opt_nounset = true }
+                else if opt == "pipefail" { e.opt_pipefail = true }
+                i += 2  ->
+            } else if w == "+o" && i + 1 < words.len {
+                opt := words[i + 1]
+                if opt == "errexit" { e.opt_errexit = false }
+                else if opt == "nounset" { e.opt_nounset = false }
+                else if opt == "pipefail" { e.opt_pipefail = false }
+                i += 2  ->
+            } else if (pcore.starts_with(&w, "-") || pcore.starts_with(&w, "+")) && w.len > 1 {
+                enable := (w[0] & 255) == 45
+                for k in 1:w.len {
+                    ch := w[k] & 255
+                    if ch == 101 { e.opt_errexit = enable }
+                    else if ch == 117 { e.opt_nounset = enable }
+                    else if ch == 111 && k + 1 == w.len && i + 1 < words.len {
+                        opt := words[i + 1]
+                        if opt == "pipefail" { e.opt_pipefail = enable }
+                        else if opt == "errexit" { e.opt_errexit = enable }
+                        else if opt == "nounset" { e.opt_nounset = enable }
+                        i += 1
+                    }
+                }
+            }
+            i += 1
+        }
+        << StageExecOut{stdout_s: "", stderr_s: "", exit_code: 0, should_exit: false}
+    }
+    if cmd == "read" {
+        $vars := []string{}
+        $i := 1
+        while i < words.len {
+            w := words[i]
+            if w == "-r" { i += 1 }
+            else if w == "-p" && i + 1 < words.len { i += 2 }
+            else { vars.push(w)  i += 1 }
+        }
+        if vars.len == 0 { vars.push("REPLY") }
+        $line := ""
+        $got := false
+        if e.read_lines.len > 0 || e.read_idx > 0 {
+            if e.read_idx < e.read_lines.len {
+                line = e.read_lines[e.read_idx] + ""
+                e.read_idx += 1
+                got = true
+            }
+        } else if stdin_s.len > 0 {
+            ls := split_lines_preserve(stdin_s)
+            if ls.len > 0 { line = ls[0]  got = true }
+        }
+        if !got {
+            << StageExecOut{stdout_s: "", stderr_s: "", exit_code: 1, should_exit: false}
+        }
+        if vars.len == 1 {
+            e.set_var(&vars[0], &line)
+            << StageExecOut{stdout_s: "", stderr_s: "", exit_code: 0, should_exit: false}
+        }
+        $pos := 0
+        for vi in 0:vars.len {
+            while pos < line.len && ((line[pos] & 255) == 32 || (line[pos] & 255) == 9) { pos += 1 }
+            if vi + 1 == vars.len {
+                rest := line[pos : line.len]
+                e.set_var(&vars[vi], &rest)
+            } else {
+                st := pos
+                while pos < line.len && (line[pos] & 255) != 32 && (line[pos] & 255) != 9 { pos += 1 }
+                tok := line[st:pos]
+                e.set_var(&vars[vi], &tok)
+            }
+        }
+        << StageExecOut{stdout_s: "", stderr_s: "", exit_code: 0, should_exit: false}
+    }
+    if cmd == "command" {
+        if words.len < 2 {
+            << StageExecOut{stdout_s: "", stderr_s: "", exit_code: 0, should_exit: false}
+        }
+        $show_v := false
+        $idx := 1
+        while idx < words.len && (words[idx] == "-v" || words[idx] == "-V") {
+            show_v = true
+            idx += 1
+        }
+        if idx >= words.len {
+            << StageExecOut{stdout_s: "", stderr_s: "", exit_code: 1, should_exit: false}
+        }
+        target := words[idx]
+        path_env := e.get_var(&"PATH")
+        if show_v {
+            al := e.get_alias(&target)
+            if al.len > 0 { << StageExecOut{stdout_s: "alias " + target + "='" + al + "'" + *nl, stderr_s: "", exit_code: 0, should_exit: false} }
+            if e.find_func(&target) >= 0 || is_shell_builtin_name(&target) {
+                << StageExecOut{stdout_s: target + *nl, stderr_s: "", exit_code: 0, should_exit: false}
+            }
+            ext := shell_look_path(&target, &path_env)
+            if ext.len > 0 { << StageExecOut{stdout_s: ext + *nl, stderr_s: "", exit_code: 0, should_exit: false} }
+            << StageExecOut{stdout_s: "", stderr_s: "", exit_code: 1, should_exit: false}
+        }
+        $sub_w := []string{}
+        for k in idx:words.len { sub_w.push(words[k] + "") }
+        if is_shell_builtin_name(&target) && target != "command" {
+            << e.exec_builtin(&sub_w, stdin_s, nl)
+        }
+        ext := shell_look_path(&target, &path_env)
+        if ext.len == 0 {
+            << StageExecOut{stdout_s: "", stderr_s: "command: not found: " + target + *nl, exit_code: 127, should_exit: false}
+        }
+        $eo := ""
+        $ee := ""
+        ec := shell_exec_external(&ext, &sub_w, &e.cwd, &e.var_keys, &e.var_vals, stdin_s, $&eo, $&ee)
+        << StageExecOut{stdout_s: eo, stderr_s: ee, exit_code: ec, should_exit: false}
     }
     if cmd == "source" || cmd == "." {
         if words.len < 2 {

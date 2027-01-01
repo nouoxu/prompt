@@ -241,6 +241,23 @@ pub fn prefs_build_tab4(s $&widgets.Screen, h $&PrefsWidgetHost, app &PromptApp,
     fw := f64(pw)
     iw := fw - 40.0
 
+    c_ghk := w_card(s)
+    prend.patch_group_card(s, c_ghk, th)
+    w_place(s, c_ghk, g, 20.0, 92.0, iw, 54.0)
+
+    _ := w_label(s, g, pi18n.tr(loc, "lbl_global_hotkey"), 12.5, false, 600, th.fg_rgb, 0.0, 36.0, 98.0, 290.0, 20.0)
+    h.lbl_ghk_hint = w_label(s, g, pi18n.tr(loc, "lbl_global_hotkey_desc"), 10.5, true, 400, th.muted_rgb, 0.0, 36.0, 120.0, 300.0, 18.0)
+    h.bdg_ghk_status = w_badge(s, pi18n.tr3(loc, "未设置", "未設定", "Off"))
+    w_place(s, h.bdg_ghk_status, g, 344.0, 107.0, 86.0, 24.0)
+    h.btn_global_hotkey = w_vbtn(s, draw.ICON_GLOBE, pi18n.tr(loc, "btn_set_hotkey"))
+    w_place(s, h.btn_global_hotkey, g, 440.0, 104.0, 188.0, 30.0)
+    h.btn_global_hotkey_clear = w_vbtn(s, draw.ICON_TRASH, pi18n.tr(loc, "btn_clear"))
+    s.set_button_variant(h.btn_global_hotkey_clear, widgets.BUTTON_SECONDARY) >>> (e) {
+        _ := e.msg()
+        <<
+    }
+    w_place(s, h.btn_global_hotkey_clear, g, 636.0, 104.0, 88.0, 30.0)
+
     pg_opts := [
         pi18n.tr3(loc, "第 1 页", "1/4", "Page 1"),
         pi18n.tr3(loc, "第 2 页", "2/4", "Page 2"),
@@ -248,25 +265,25 @@ pub fn prefs_build_tab4(s $&widgets.Screen, h $&PrefsWidgetHost, app &PromptApp,
         pi18n.tr3(loc, "第 4 页", "4/4", "Page 4")
     ]
     h.seg_key_page = w_segmented(s, &pg_opts, pcore.clamp_i(app.prefs_key_page, 0, 3))
-    w_place(s, h.seg_key_page, g, 20.0, 94.0, 360.0, 32.0)
+    w_place(s, h.seg_key_page, g, 20.0, 154.0, 360.0, 28.0)
 
     h.btn_keys_reset = w_vbtn(s, draw.ICON_REFRESH, pi18n.tr(loc, "btn_reset_keys"))
     s.set_button_variant(h.btn_keys_reset, widgets.BUTTON_SECONDARY) >>> (e) {
         _ := e.msg()
         <<
     }
-    w_place(s, h.btn_keys_reset, g, fw - 166.0, 94.0, 146.0, 32.0)
+    w_place(s, h.btn_keys_reset, g, fw - 166.0, 154.0, 146.0, 28.0)
 
     $kl_ids := []int{}
     $kb_ids := []int{}
     for ri in 0:7 {
-        ry := 138.0 + f64(ri) * 49.0
+        ry := 190.0 + f64(ri) * 42.0
         rcard := w_card(s)
         prend.patch_group_card(s, rcard, th)
-        w_place(s, rcard, g, 20.0, ry, iw, 42.0)
-        lid := w_label(s, g, "", 12.5, false, 500, th.fg_rgb, 0.0, 36.0, ry + 6.0, iw - 246.0, 30.0)
+        w_place(s, rcard, g, 20.0, ry, iw, 36.0)
+        lid := w_label(s, g, "", 12.0, false, 500, th.fg_rgb, 0.0, 36.0, ry + 4.0, iw - 246.0, 28.0)
         bid := w_vbtn(s, draw.ICON_KEY, "")
-        w_place(s, bid, g, fw - 236.0, ry + 6.0, 200.0, 30.0)
+        w_place(s, bid, g, fw - 236.0, ry + 4.0, 200.0, 28.0)
         kl_ids.push(lid)
         kb_ids.push(bid)
     }
@@ -334,6 +351,32 @@ pub fn prefs_sync_tabs234(app $&PromptApp, th &pcore.TermTheme) {
         w_set_val(s, app.prefs_ui.inp_hex, hx)
     } else if tab == 4 {
         is_mac := xu_target_os() == plat.PLAT_MACOS
+        rec_ghk := app.prefs_key_recording == KEY_REC_GLOBAL_HOTKEY
+        $ghk_lbl := pi18n.tr(loc, "btn_set_hotkey")
+        if rec_ghk {
+            ghk_lbl = pi18n.tr(loc, "lbl_press_key")
+        } else if app.cfg.global_hotkey.key != 0 {
+            ghk_lbl = pcore.format_key_chord_display(app.cfg.global_hotkey, is_mac)
+        }
+        w_set_text(s, app.prefs_ui.btn_global_hotkey, ghk_lbl)
+        w_set_sel_btn(s, app.prefs_ui.btn_global_hotkey, rec_ghk)
+        w_set_enabled(s, app.prefs_ui.btn_global_hotkey_clear, app.cfg.global_hotkey.key != 0)
+        $st_txt := pi18n.tr3(loc, "未设置", "未設定", "Off")
+        $st_acc := false
+        $hint_txt := pi18n.tr(loc, "lbl_global_hotkey_desc")
+        if app.global_hotkey_status == pcore.GLOBAL_HOTKEY_ACTIVE && app.cfg.global_hotkey.key != 0 {
+            st_txt = pi18n.tr3(loc, "已生效", "有効", "Active")
+            st_acc = true
+        } else if app.global_hotkey_status == pcore.GLOBAL_HOTKEY_FAILED && app.cfg.global_hotkey.key != 0 {
+            st_txt = pi18n.tr3(loc, "冲突", "競合", "Conflict")
+            hint_txt = pi18n.tr(loc, "lbl_global_hotkey_err")
+        } else if app.global_hotkey_status == pcore.GLOBAL_HOTKEY_UNSUPPORTED {
+            st_txt = pi18n.tr3(loc, "不支持", "非対応", "N/A")
+            hint_txt = pi18n.tr(loc, "lbl_global_hotkey_na")
+        }
+        w_set_text(s, app.prefs_ui.bdg_ghk_status, st_txt)
+        prend.patch_badge_accent(s, app.prefs_ui.bdg_ghk_status, th, st_acc)
+        w_set_text(s, app.prefs_ui.lbl_ghk_hint, hint_txt)
         total := pcore.keybind_slot_count()
         pg := pcore.clamp_i(app.prefs_key_page, 0, 3)
         w_set_sel(s, app.prefs_ui.seg_key_page, pg)
@@ -488,6 +531,19 @@ pub fn prefs_handle_action_tabs234(app $&PromptApp, act &widgets.Action) bool {
         << true
     }
 
+    if id == app.prefs_ui.btn_global_hotkey && kind == widgets.ACTION_ACTIVATE {
+        if app.prefs_key_recording == KEY_REC_GLOBAL_HOTKEY { app.prefs_key_recording = -1 }
+        else { app.prefs_key_recording = KEY_REC_GLOBAL_HOTKEY }
+        app.needs_full_redraw = true
+        << true
+    }
+    if id == app.prefs_ui.btn_global_hotkey_clear && kind == widgets.ACTION_ACTIVATE {
+        app.cfg.global_hotkey = pcore.KeyChord{mods: 0, key: 0}
+        app.prefs_key_recording = -1
+        app.mark_config_changed()
+        app.show_toast(pi18n.tr(app.locale, "lbl_global_hotkey"), pi18n.tr3(app.locale, "已清除", "解除済み", "Cleared"))
+        << true
+    }
     if id == app.prefs_ui.seg_key_page && kind == widgets.ACTION_CHANGE {
         app.prefs_key_page = pcore.clamp_i(int(math.round(act.value)), 0, 3)
         app.prefs_key_recording = -1

@@ -8,13 +8,13 @@ prend #prompt/render
 
 pub fn (a &PromptApp) is_titlebar_drag_region(px int, py int) bool {
     if a.tab_drag.active || a.cfg.chrome_style == pcore.CHROME_ZEN || py < 0 { << false }
-    if a.prefs_open || a.palette_open || a.ctx_menu_open || a.paste_dlg_open || a.snap_menu_open { << false }
+    if a.prefs_open || a.palette_open || a.ctx_menu_open || a.paste_dlg_open { << false }
     if py < pcore.TITLEBAR_H {
         if titlebar_button_index_at(a.width, px, py) >= 0 { << false }
         if px < plat.win_ctrl_drag_excl_left(&a.win_ctrl_policy) { << false }
         compact_start := plat.win_ctrl_left_inset(&a.win_ctrl_policy) + 4
         if a.cfg.chrome_style == pcore.CHROME_COMPACT && tab_strip_hover_hit(a, px, compact_start) { << false }
-        << px < a.width - 232
+        << px < a.width - 196
     }
     if a.is_tabbar_visible() && a.cfg.tab_bar_mode != pcore.TABBAR_BOTTOM && a.cfg.chrome_style != pcore.CHROME_COMPACT {
         if py >= pcore.TITLEBAR_H && py < pcore.TITLEBAR_H + pcore.TABBAR_H {
@@ -30,7 +30,7 @@ pub fn (a &PromptApp) hover_cursor_shape(px int, py int) int {
         if a.prefs_ui.built { << a.prefs_ui.last_cursor }
         << pcore.CUR_ARROW
     }
-    if a.palette_open || a.ctx_menu_open || a.paste_dlg_open || a.snap_menu_open { << pcore.CUR_ARROW }
+    if a.palette_open || a.ctx_menu_open || a.paste_dlg_open { << pcore.CUR_ARROW }
     if a.drag_divider_idx >= 0 {
         if a.drag_divider_vert { << pcore.CUR_EW_RESIZE }
         << pcore.CUR_NS_RESIZE
@@ -41,7 +41,7 @@ pub fn (a &PromptApp) hover_cursor_shape(px int, py int) int {
             << pcore.sel_i(dv.vertical, pcore.CUR_EW_RESIZE, pcore.CUR_NS_RESIZE)
         }
     }
-    right_excl := 232
+    right_excl := 196
     compact_start := plat.win_ctrl_left_inset(&a.win_ctrl_policy) + 4
     if a.cfg.chrome_style != pcore.CHROME_ZEN && py >= 0 && py < pcore.TITLEBAR_H {
         if titlebar_button_index_at(a.width, px, py) >= 0 { << pcore.CUR_POINTER }
@@ -72,10 +72,6 @@ pub fn (a &PromptApp) hover_cursor_shape(px int, py int) int {
         pi := a.active_pane_index()
         has_mode := a.broadcast_input || (pi >= 0 && a.panes[pi].read_only) || (a.tabs.len > 0 && a.tabs[a.active_tab].zoomed_pane_id > 0)
         if has_mode && px >= 92 && px < 174 { << pcore.CUR_POINTER }
-        ps_x := pcore.sel_i(has_mode, 182, 94)
-        if a.cfg.window_snap != pcore.SNAP_NONE && px >= ps_x && px < ps_x + 74 {
-            << pcore.CUR_POINTER
-        }
         << pcore.CUR_ARROW
     }
     if a.is_toolbelt_visible() && px >= a.width - TOOLBELT_W {
@@ -123,7 +119,7 @@ fn ensure_tab_hit_boxes(a $&PromptApp, start_x int) {
     pad_base := pcore.sel_i(compact, 48, 56)
     min_w := pcore.sel_i(compact, 88, 96)
     max_w := pcore.sel_i(compact, 176, 212)
-    right_excl := pcore.sel_i(compact, 232, 8)
+    right_excl := pcore.sel_i(compact, 196, 8)
     right_lim := a.width - right_excl
     avail_w := pcore.max_i(96, right_lim - start_x - 34)
     $raw_ws := []int{}
@@ -240,10 +236,6 @@ fn handle_statusbar_click(a $&PromptApp, px int) bool {
     }
     has_mode := a.broadcast_input || is_ro || is_zoom
     ps_x := pcore.sel_i(has_mode, 182, 94)
-    if a.cfg.window_snap != pcore.SNAP_NONE && px >= ps_x && px < ps_x + 74 {
-        a.request_window_snap(pcore.SNAP_NONE)
-        << true
-    }
     if px >= ps_x && px < a.width - 324 && pi >= 0 {
         cwd := a.active_cwd()
         if cwd.len > 0 {
@@ -259,7 +251,6 @@ pub fn (a $&PromptApp) handle_pointer_down_ex(px int, py int, btn int, mods int,
     if a.palette_open { << handle_palette_click(a, px, py) }
     if a.prefs_open { << handle_prefs_pointer_down(a, px, py, btn, mods) }
     if a.ctx_menu_open { << handle_context_menu_click(a, px, py) }
-    if a.snap_menu_open { << handle_snap_pointer_down(a, px, py, btn, mods) }
     if a.toast_ticks > 0 {
         tw := pcore.min_i(380, a.width - 32)
         tx := a.width - tw - 16
@@ -313,7 +304,7 @@ pub fn (a $&PromptApp) handle_pointer_down_ex(px int, py int, btn int, mods int,
     a.last_click_x = px
     a.last_click_y = py
 
-    right_excl := 232
+    right_excl := 196
     compact_start := plat.win_ctrl_left_inset(&a.win_ctrl_policy) + 4
     if a.cfg.chrome_style != pcore.CHROME_ZEN && py >= 0 && py < pcore.TITLEBAR_H {
         wbtn := plat.win_ctrl_hit_btn(&a.win_ctrl_policy, 0, 0, px, py)
@@ -335,38 +326,28 @@ pub fn (a $&PromptApp) handle_pointer_down_ex(px int, py int, btn int, mods int,
         }
         bi := titlebar_button_index_at(a.width, px, py)
         if bi == 0 {
-            if btn == 2 || (mods & pcore.MOD_SHIFT) != 0 {
-                a.snap_menu_open = false
-                a.request_window_snap(pcore.SNAP_TOP)
-            } else {
-                a.snap_menu_open = !a.snap_menu_open
-                a.needs_full_redraw = true
-            }
-            << true
-        }
-        if bi == 1 {
             a.palette_open = !a.palette_open
             a.palette_query = ""
             a.palette_sel = 0
             a.needs_full_redraw = true
             << true
         }
-        if bi == 2 {
+        if bi == 1 {
             is_vert := !(btn == 2 || (mods & pcore.MOD_SHIFT) != 0)
             _ := a.split_active_pane(is_vert)
             << true
         }
-        if bi == 3 {
+        if bi == 2 {
             a.search_open = !a.search_open
             a.needs_full_redraw = true
             << true
         }
-        if bi == 4 {
+        if bi == 3 {
             a.toolbelt_open = !a.toolbelt_open
             a.needs_full_redraw = true
             << true
         }
-        if bi == 5 {
+        if bi == 4 {
             a.prefs_open = !a.prefs_open
             a.prefs_saved_flash = false
             a.needs_full_redraw = true
@@ -509,9 +490,9 @@ pub fn (a $&PromptApp) handle_pointer_down_ex(px int, py int, btn int, mods int,
 }
 
 pub fn (a $&PromptApp) handle_pointer_down(px int, py int) bool {
-    was_widget := a.prefs_open || a.snap_menu_open
+    was_widget := a.prefs_open
     res := a.handle_pointer_down_ex(px, py, 1, 0, 8, 18)
-    if was_widget && (a.prefs_open || a.snap_menu_open) {
+    if was_widget && a.prefs_open {
         _ := a.handle_pointer_up(px, py, 1, 0, 8, 18)
     }
     << res
@@ -526,13 +507,10 @@ pub fn (a $&PromptApp) handle_pointer_move(px int, py int, btns int, mods int, c
     if a.prefs_open {
         << handle_prefs_pointer_move(a, px, py, btns, mods)
     }
-    if a.snap_menu_open {
-        << handle_snap_pointer_move(a, px, py, btns, mods)
-    }
     $hov_dirty := false
     top_band := a.chrome_top_height() + 36
     bot_band := a.height - a.chrome_bottom_height() - 4
-    if a.prefs_open || a.palette_open || a.ctx_menu_open || a.paste_dlg_open || a.snap_menu_open || a.search_open || a.is_toolbelt_visible() || py < top_band || old_hy < top_band || py >= bot_band || old_hy >= bot_band {
+    if a.prefs_open || a.palette_open || a.ctx_menu_open || a.paste_dlg_open || a.search_open || a.is_toolbelt_visible() || py < top_band || old_hy < top_band || py >= bot_band || old_hy >= bot_band {
         if px != old_hx || py != old_hy {
             a.needs_full_redraw = true
             hov_dirty = true
@@ -572,7 +550,6 @@ pub fn (a $&PromptApp) handle_pointer_move(px int, py int, btns int, mods int, c
 
 pub fn (a $&PromptApp) handle_pointer_up(px int, py int, btn int, mods int, cell_w int, cell_h int) bool {
     if a.prefs_open { << handle_prefs_pointer_up(a, px, py, btn, mods) }
-    if a.snap_menu_open { << handle_snap_pointer_up(a, px, py, btn, mods) }
     if a.tab_drag.active {
         << commit_tab_drag(a, px, py, cell_w, cell_h)
     }

@@ -752,3 +752,21 @@ pub fn shell_exec_external(
     *out_stderr = win_decode_console_output(&raw_err)
     << exit_code
 }
+
+pub fn shell_now_unix_sec() int {
+    << time.now_time().sec
+}
+
+pub fn shell_now_format(utc bool, layout &string) string {
+    t := time.now_time()
+    if utc {
+        loc := time.utc()
+        << t.format_in(layout, &loc)
+    }
+    loc := time.local()
+    << t.format_in(layout, &loc)
+}
+
+pub fn shell_sleep_ms(ms int) {
+    if ms > 0 { time.sleep(ms * 1000000) }
+}

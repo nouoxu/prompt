@@ -61,8 +61,6 @@ pub struct PrefsWidgetHost {
     // Tab 1 (Appearance)
     pub seg_chrome int
     pub seg_tabbar int
-    pub sw_magnet int
-    pub seg_snap int
     pub sl_opacity int
     pub bdg_opacity int
     pub sl_dim int
@@ -101,11 +99,16 @@ pub struct PrefsWidgetHost {
     pub btn_hex_reset_slot int
     pub btn_hex_reset_all int
     // Tab 4 (Keys)
+    pub lbl_ghk_hint int
+    pub bdg_ghk_status int
+    pub btn_global_hotkey int
+    pub btn_global_hotkey_clear int
     pub seg_key_page int
     pub btn_keys_reset int
     pub lbl_key_rows []int
     pub btn_key_rows []int
     pub upd PrefsUpdateHost
+    pub inp_ui PrefsInputHost
 }
 
 pub fn make_hostless_screen(w f64, h f64) widgets.Screen {
@@ -254,7 +257,7 @@ pub fn prefs_widget_host_empty() PrefsWidgetHost {
         seg_shell: 0, btn_respawn: 0, seg_locale: 0, seg_scrollbar: 0, sel_scrollback: 0, seg_osc52: 0, seg_opt_meta: 0,
         sw_blink: 0, sw_copy_sel: 0, sw_vbell: 0, sw_bold_bright: 0, sw_paste_confirm: 0, sw_paste_san: 0,
         sw_auto_close: 0, sw_timestamps: 0, sw_zle_hl: 0, sw_zle_sug: 0, sw_welcome: 0,
-        seg_chrome: 0, seg_tabbar: 0, sw_magnet: 0, seg_snap: 0,
+        seg_chrome: 0, seg_tabbar: 0,
         sl_opacity: 0, bdg_opacity: 0, sl_dim: 0, bdg_dim: 0,
         sel_font: 0, st_font_size: 0, btn_typo_reset: 0, st_line_h: 0, st_cell_w: 0, st_pad: 0,
         seg_cursor: 0, st_gap: 0, sw_gutter: 0, sw_statusbar: 0,
@@ -263,8 +266,10 @@ pub fn prefs_widget_host_empty() PrefsWidgetHost {
         seg_prof_cursor: 0, btn_prof_sync: 0, btn_prof_apply: 0,
         btn_themes: []int{}, btn_core_slots: []int{}, btn_ansi_slots: []int{},
         lbl_hex_hdr: 0, btn_hex_preview: 0, inp_hex: 0, btn_hex_apply: 0, btn_hex_reset_slot: 0, btn_hex_reset_all: 0,
+        lbl_ghk_hint: 0, bdg_ghk_status: 0, btn_global_hotkey: 0, btn_global_hotkey_clear: 0,
         seg_key_page: 0, btn_keys_reset: 0, lbl_key_rows: []int{}, btn_key_rows: []int{},
-        upd: prefs_update_host_empty()
+        upd: prefs_update_host_empty(),
+        inp_ui: prefs_input_host_empty()
     }
 }
 
@@ -374,40 +379,6 @@ pub fn shorten_display_tail(s &string, max_chars int) string {
     << "..." + (*s)[s.len - (max_chars - 3) : s.len]
 }
 
-fn prefs_locale_to_seg(loc int) int {
-    if loc == pi18n.LOCALE_ZH { << 0 }
-    if loc == pi18n.LOCALE_EN { << 1 }
-    << 2
-}
-
-fn prefs_snap_to_seg(snap int) int {
-    if snap == pcore.SNAP_TOP { << 1 }
-    if snap == pcore.SNAP_BOTTOM { << 2 }
-    if snap == pcore.SNAP_LEFT { << 3 }
-    if snap == pcore.SNAP_RIGHT { << 4 }
-    << 0
-}
-
-fn prefs_scrollback_to_idx(lines int) int {
-    if lines >= 50000 { << 2 }
-    if lines >= 10000 { << 1 }
-    << 0
-}
-
-fn prefs_osc52_to_idx(mode &string) int {
-    if *mode == "read-write" { << 2 }
-    if *mode == "write-only" { << 1 }
-    << 0
-}
-
-fn prefs_font_idx(app &PromptApp, fams &[]string) int {
-    cur := pcore.to_lower_ascii(&app.cfg.font_family)
-    for i in 0:fams.len {
-        if pcore.to_lower_ascii(&fams[i]) == cur { << i }
-    }
-    << 0
-}
-
 fn prefs_build_chrome(s $&widgets.Screen, h $&PrefsWidgetHost, app &PromptApp, pw int, ph int) {
     th := &app.theme
     loc := app.locale
@@ -448,7 +419,8 @@ fn prefs_build_chrome(s $&widgets.Screen, h $&PrefsWidgetHost, app &PromptApp, p
         pi18n.tr(loc, "tab_profiles"),
         pi18n.tr(loc, "tab_colors"),
         pi18n.tr(loc, "tab_keys"),
-        pi18n.tr(loc, "tab_updates")
+        pi18n.tr(loc, "tab_updates"),
+        pi18n.tr(loc, "tab_input")
     ]
     h.tabs_nav = w_tabs(s, &tab_opts, app.prefs_tab)
     w_place(s, h.tabs_nav, 0, 20.0, 44.0, fw - 40.0, 34.0)
@@ -579,7 +551,7 @@ fn prefs_build_tab1(s $&widgets.Screen, h $&PrefsWidgetHost, app &PromptApp, pw 
 
     c1 := w_card(s)
     prend.patch_group_card(s, c1, th)
-    w_place(s, c1, g, 20.0, 92.0, fw - 40.0, 146.0)
+    w_place(s, c1, g, 20.0, 92.0, fw - 40.0, 102.0)
 
     _ := w_label(s, g, pi18n.tr3(loc, "窗口框架", "フレーム", "Chrome"), 12.0, true, 500, th.muted_rgb, 0.0, 36.0, 106.0, 82.0, 30.0)
     chr_opts := [pi18n.tr3(loc, "完整栏", "標準", "Full"), pi18n.tr3(loc, "紧凑栏", "コンパクト", "Compact"), pi18n.tr3(loc, "专注模式", "集中", "Zen")]
@@ -591,78 +563,70 @@ fn prefs_build_tab1(s $&widgets.Screen, h $&PrefsWidgetHost, app &PromptApp, pw 
     h.seg_tabbar = w_segmented(s, &tb_opts, app.cfg.tab_bar_mode)
     w_place(s, h.seg_tabbar, g, 458.0, 106.0, 264.0, 30.0)
 
-    _ := w_label(s, g, pi18n.tr3(loc, "窗口吸附", "スナップ", "Window Snap"), 12.0, true, 500, th.muted_rgb, 0.0, 36.0, 150.0, 82.0, 30.0)
-    h.sw_magnet = w_switch(s, pi18n.tr3(loc, "磁吸", "磁石", "Magnet"), app.cfg.magnetic_snap)
-    w_place(s, h.sw_magnet, g, 120.0, 150.0, 120.0, 30.0)
-
-    snap_opts := [pi18n.tr3(loc, "浮动", "復元", "Float"), pi18n.tr3(loc, "顶部", "上部", "Top"), pi18n.tr3(loc, "底部", "下部", "Bot"), pi18n.tr3(loc, "左半", "左", "Left"), pi18n.tr3(loc, "右半", "右", "Right")]
-    h.seg_snap = w_segmented(s, &snap_opts, prefs_snap_to_seg(app.cfg.window_snap))
-    w_place(s, h.seg_snap, g, 354.0, 150.0, 368.0, 30.0)
-
-    _ := w_label(s, g, pi18n.tr3(loc, "不透明度", "不透明度", "Opacity"), 12.0, true, 500, th.muted_rgb, 0.0, 36.0, 194.0, 82.0, 30.0)
+    _ := w_label(s, g, pi18n.tr3(loc, "不透明度", "不透明度", "Opacity"), 12.0, true, 500, th.muted_rgb, 0.0, 36.0, 150.0, 82.0, 30.0)
     h.sl_opacity = w_slider(s, 10.0, 100.0, f64(app.cfg.background_opacity_pct))
-    w_place(s, h.sl_opacity, g, 120.0, 194.0, 180.0, 30.0)
+    w_place(s, h.sl_opacity, g, 120.0, 150.0, 180.0, 30.0)
     h.bdg_opacity = w_badge(s, str(app.cfg.background_opacity_pct) + "%")
     prend.patch_badge_accent(s, h.bdg_opacity, th, app.cfg.background_opacity_pct < 100)
-    w_place(s, h.bdg_opacity, g, 308.0, 197.0, 64.0, 24.0)
+    w_place(s, h.bdg_opacity, g, 308.0, 153.0, 64.0, 24.0)
 
-    _ := w_label(s, g, pi18n.tr3(loc, "失焦变暗", "減光", "Inactive Dim"), 12.0, true, 500, th.muted_rgb, 0.0, 388.0, 194.0, 82.0, 30.0)
+    _ := w_label(s, g, pi18n.tr3(loc, "失焦变暗", "減光", "Inactive Dim"), 12.0, true, 500, th.muted_rgb, 0.0, 388.0, 150.0, 82.0, 30.0)
     h.sl_dim = w_slider(s, 0.0, 60.0, f64(app.cfg.pane_dim_inactive_pct))
-    w_place(s, h.sl_dim, g, 472.0, 194.0, 180.0, 30.0)
+    w_place(s, h.sl_dim, g, 472.0, 150.0, 180.0, 30.0)
     h.bdg_dim = w_badge(s, str(app.cfg.pane_dim_inactive_pct) + "%")
     prend.patch_badge_accent(s, h.bdg_dim, th, app.cfg.pane_dim_inactive_pct > 0)
-    w_place(s, h.bdg_dim, g, 658.0, 197.0, 64.0, 24.0)
+    w_place(s, h.bdg_dim, g, 658.0, 153.0, 64.0, 24.0)
 
     c2 := w_card(s)
     prend.patch_group_card(s, c2, th)
-    w_place(s, c2, g, 20.0, 248.0, fw - 40.0, 116.0)
+    w_place(s, c2, g, 20.0, 204.0, fw - 40.0, 116.0)
 
-    _ := w_label(s, g, pi18n.tr3(loc, "终端字体", "フォント", "Font"), 12.0, true, 500, th.muted_rgb, 0.0, 36.0, 262.0, 82.0, 32.0)
+    _ := w_label(s, g, pi18n.tr3(loc, "终端字体", "フォント", "Font"), 12.0, true, 500, th.muted_rgb, 0.0, 36.0, 218.0, 82.0, 32.0)
     fams := app.available_font_families()
     h.sel_font = w_select(s, &fams, prefs_font_idx(app, &fams))
-    w_place(s, h.sel_font, g, 120.0, 262.0, 224.0, 32.0)
+    w_place(s, h.sel_font, g, 120.0, 218.0, 224.0, 32.0)
 
-    _ := w_label(s, g, pi18n.tr3(loc, "字号 (px)", "サイズ", "Size (px)"), 12.0, true, 500, th.muted_rgb, 0.0, 364.0, 262.0, 74.0, 32.0)
+    _ := w_label(s, g, pi18n.tr3(loc, "字号 (px)", "サイズ", "Size (px)"), 12.0, true, 500, th.muted_rgb, 0.0, 364.0, 218.0, 74.0, 32.0)
     h.st_font_size = w_stepper(s, 10.0, 36.0, 1.0, f64(app.cfg.font_size))
-    w_place(s, h.st_font_size, g, 440.0, 262.0, 128.0, 32.0)
+    w_place(s, h.st_font_size, g, 440.0, 218.0, 128.0, 32.0)
 
     h.btn_typo_reset = w_vbtn(s, draw.ICON_REFRESH, pi18n.tr3(loc, "重置排版", "組版初期化", "Reset Type"))
     s.set_button_variant(h.btn_typo_reset, widgets.BUTTON_SECONDARY) >>> (e) {
         _ := e.msg()
         <<
     }
-    w_place(s, h.btn_typo_reset, g, 586.0, 262.0, 136.0, 32.0)
+    w_place(s, h.btn_typo_reset, g, 586.0, 218.0, 136.0, 32.0)
 
-    _ := w_label(s, g, pi18n.tr3(loc, "行高 (%)", "行間 (%)", "Line H (%)"), 12.0, true, 500, th.muted_rgb, 0.0, 36.0, 314.0, 74.0, 32.0)
+    _ := w_label(s, g, pi18n.tr3(loc, "行高 (%)", "行間 (%)", "Line H (%)"), 12.0, true, 500, th.muted_rgb, 0.0, 36.0, 270.0, 74.0, 32.0)
     h.st_line_h = w_stepper(s, 90.0, 180.0, 5.0, f64(app.cfg.line_height_pct))
-    w_place(s, h.st_line_h, g, 114.0, 314.0, 128.0, 32.0)
+    w_place(s, h.st_line_h, g, 114.0, 270.0, 128.0, 32.0)
 
-    _ := w_label(s, g, pi18n.tr3(loc, "字宽 (%)", "文字幅 (%)", "Width (%)"), 12.0, true, 500, th.muted_rgb, 0.0, 262.0, 314.0, 74.0, 32.0)
+    _ := w_label(s, g, pi18n.tr3(loc, "字宽 (%)", "文字幅 (%)", "Width (%)"), 12.0, true, 500, th.muted_rgb, 0.0, 262.0, 270.0, 74.0, 32.0)
     h.st_cell_w = w_stepper(s, 85.0, 130.0, 5.0, f64(app.cfg.cell_width_pct))
-    w_place(s, h.st_cell_w, g, 340.0, 314.0, 128.0, 32.0)
+    w_place(s, h.st_cell_w, g, 340.0, 270.0, 128.0, 32.0)
 
-    _ := w_label(s, g, pi18n.tr3(loc, "内边距 (px)", "余白 (px)", "Padding (px)"), 12.0, true, 500, th.muted_rgb, 0.0, 488.0, 314.0, 90.0, 32.0)
+    _ := w_label(s, g, pi18n.tr3(loc, "内边距 (px)", "余白 (px)", "Padding (px)"), 12.0, true, 500, th.muted_rgb, 0.0, 488.0, 270.0, 90.0, 32.0)
     h.st_pad = w_stepper(s, 0.0, 48.0, 2.0, f64(app.cfg.window_padding_x))
-    w_place(s, h.st_pad, g, 582.0, 314.0, 128.0, 32.0)
+    w_place(s, h.st_pad, g, 582.0, 270.0, 128.0, 32.0)
 
     c3 := w_card(s)
     prend.patch_group_card(s, c3, th)
-    w_place(s, c3, g, 20.0, 374.0, fw - 40.0, 114.0)
+    w_place(s, c3, g, 20.0, 330.0, fw - 40.0, 114.0)
 
-    _ := w_label(s, g, pi18n.tr3(loc, "光标样式", "カーソル", "Cursor"), 12.0, true, 500, th.muted_rgb, 0.0, 36.0, 390.0, 82.0, 30.0)
+    _ := w_label(s, g, pi18n.tr3(loc, "光标样式", "カーソル", "Cursor"), 12.0, true, 500, th.muted_rgb, 0.0, 36.0, 346.0, 82.0, 30.0)
     cur_opts := [pi18n.tr3(loc, "块状", "ブロック", "Block"), pi18n.tr3(loc, "竖线", "バー", "Bar"), pi18n.tr3(loc, "下划线", "下線", "Underline")]
     h.seg_cursor = w_segmented(s, &cur_opts, app.cfg.cursor_shape)
-    w_place(s, h.seg_cursor, g, 120.0, 390.0, 244.0, 30.0)
+    w_place(s, h.seg_cursor, g, 120.0, 346.0, 244.0, 30.0)
 
-    _ := w_label(s, g, pi18n.tr3(loc, "分屏间距 (px)", "間隔 (px)", "Pane Gap (px)"), 12.0, true, 500, th.muted_rgb, 0.0, 388.0, 390.0, 96.0, 30.0)
+    _ := w_label(s, g, pi18n.tr3(loc, "分屏间距 (px)", "間隔 (px)", "Pane Gap (px)"), 12.0, true, 500, th.muted_rgb, 0.0, 388.0, 346.0, 96.0, 30.0)
     h.st_gap = w_stepper(s, 0.0, 12.0, 1.0, f64(app.cfg.pane_gap))
-    w_place(s, h.st_gap, g, 490.0, 390.0, 128.0, 32.0)
+    w_place(s, h.st_gap, g, 490.0, 346.0, 128.0, 32.0)
 
-    _ := w_label(s, g, pi18n.tr3(loc, "辅助栏位", "補助バー", "Bars"), 12.0, true, 500, th.muted_rgb, 0.0, 36.0, 440.0, 82.0, 30.0)
+    _ := w_label(s, g, pi18n.tr3(loc, "辅助栏位", "補助バー", "Bars"), 12.0, true, 500, th.muted_rgb, 0.0, 36.0, 396.0, 82.0, 30.0)
     h.sw_gutter = w_switch(s, pi18n.tr3(loc, "命令标记栏 (OSC 133)", "マーク列 (OSC 133)", "OSC 133 Gutter"), app.cfg.show_semantic_gutter)
-    w_place(s, h.sw_gutter, g, 120.0, 440.0, 244.0, 30.0)
+    w_place(s, h.sw_gutter, g, 120.0, 396.0, 244.0, 30.0)
     h.sw_statusbar = w_switch(s, pi18n.tr3(loc, "底部状态栏", "ステータスバー", "Status Bar"), app.cfg.show_statusbar)
-    w_place(s, h.sw_statusbar, g, 388.0, 440.0, 210.0, 30.0)
+    w_place(s, h.sw_statusbar, g, 388.0, 396.0, 210.0, 30.0)
 }
 
 pub fn prefs_ensure_built(app $&PromptApp, pw int, ph int) {
@@ -690,6 +654,7 @@ pub fn prefs_ensure_built(app $&PromptApp, pw int, ph int) {
         prefs_build_tab3($&s, $&h, app, pw)
         prefs_build_tab4($&s, $&h, app, pw)
         prefs_build_tab5($&s, $&h, app, pw)
+        prefs_build_tab6($&s, $&h, app, pw)
         h.screen = s
         h.cache.invalidate()
         app.prefs_ui = h
@@ -715,7 +680,6 @@ pub fn prefs_sync_values(app $&PromptApp) {
     opt_idx := pcore.sel_i(app.cfg.option_as_meta, 0, 1)
     fams := app.available_font_families()
     f_idx := prefs_font_idx(app, &fams)
-    snap_idx := prefs_snap_to_seg(app.cfg.window_snap)
 
     s := $&app.prefs_ui.screen
     w_set_sel(s, app.prefs_ui.tabs_nav, tab)
@@ -725,6 +689,7 @@ pub fn prefs_sync_values(app $&PromptApp) {
     w_set_vis(s, app.prefs_ui.grp_tab3, tab == 3)
     w_set_vis(s, app.prefs_ui.grp_tab4, tab == 4)
     w_set_vis(s, app.prefs_ui.upd.grp_tab5, tab == 5)
+    w_set_vis(s, app.prefs_ui.inp_ui.grp_tab6, tab == 6)
     w_set_text(s, app.prefs_ui.lbl_cfg_path, tail_p)
     w_set_text(s, app.prefs_ui.btn_save, save_lbl)
 
@@ -749,8 +714,6 @@ pub fn prefs_sync_values(app $&PromptApp) {
     } else if tab == 1 {
         w_set_sel(s, app.prefs_ui.seg_chrome, app.cfg.chrome_style)
         w_set_sel(s, app.prefs_ui.seg_tabbar, app.cfg.tab_bar_mode)
-        w_set_toggle(s, app.prefs_ui.sw_magnet, app.cfg.magnetic_snap)
-        w_set_sel(s, app.prefs_ui.seg_snap, snap_idx)
         w_set_num(s, app.prefs_ui.sl_opacity, f64(app.cfg.background_opacity_pct))
         w_set_text(s, app.prefs_ui.bdg_opacity, str(app.cfg.background_opacity_pct) + "%")
         prend.patch_badge_accent(s, app.prefs_ui.bdg_opacity, &th, app.cfg.background_opacity_pct < 100)
@@ -768,6 +731,8 @@ pub fn prefs_sync_values(app $&PromptApp) {
         w_set_toggle(s, app.prefs_ui.sw_statusbar, app.cfg.show_statusbar)
     } else if tab == 5 {
         prefs_sync_tab5(app, &th)
+    } else if tab == 6 {
+        prefs_sync_tab6(app, &th)
     } else {
         prefs_sync_tabs234(app, &th)
     }

@@ -1,6 +1,7 @@
 @prompt/app
 
 pcore #prompt/core
+pi18n #prompt/i18n
 plat #prompt/platform
 
 // Workspace Keyboard Routing, Modal Key Interception, Chords & Scrollback Keys.
@@ -51,18 +52,29 @@ fn (a $&PromptApp) handle_modal_key_down(key int, mods int, is_mac bool, has_shi
         << true
     }
 
-    if a.snap_menu_open && key == 27 {
-        a.snap_menu_open = false
-        a.needs_full_redraw = true
-        << true
-    }
-
     if a.prefs_open && a.prefs_key_recording >= 0 {
+        rec := a.prefs_key_recording
         if key == 27 {
             a.prefs_key_recording = -1
             a.needs_full_redraw = true
+        } else if rec == KEY_REC_GLOBAL_HOTKEY {
+            if (mods & 15) == 0 && (key == 8 || key == 127 || key == pcore.KEY_DEL) {
+                a.cfg.global_hotkey = pcore.KeyChord{mods: 0, key: 0}
+                a.prefs_key_recording = -1
+                a.mark_config_changed()
+                a.show_toast(pi18n.tr(a.locale, "lbl_global_hotkey"), pi18n.tr3(a.locale, "已清除", "解除済み", "Cleared"))
+            } else if key != 0 {
+                ch := pcore.KeyChord{mods: mods & 15, key: pcore.sel_i(key >= 65 && key <= 90, key + 32, key)}
+                if pcore.is_valid_global_hotkey(ch) {
+                    a.cfg.global_hotkey = ch
+                    a.prefs_key_recording = -1
+                    a.mark_config_changed()
+                    a.show_toast(pi18n.tr(a.locale, "lbl_global_hotkey"), pcore.format_key_chord_display(ch, is_mac))
+                } else {
+                    a.show_toast(pi18n.tr(a.locale, "lbl_global_hotkey"), pi18n.tr(a.locale, "toast_ghk_need_mod"))
+                }
+            }
         } else if key != 0 {
-            rec := a.prefs_key_recording
             ch := pcore.KeyChord{mods: mods & 15, key: pcore.sel_i(key >= 65 && key <= 90, key + 32, key)}
             pcore.keybind_slot_set($&a.cfg.keys, rec, ch)
             a.prefs_key_recording = -1
@@ -120,6 +132,40 @@ fn (a $&PromptApp) handle_modal_key_down(key int, mods int, is_mac bool, has_shi
                 a.upd.mirror_buf = (&a.upd.mirror_buf)[0 : a.upd.mirror_buf.len - 1]
                 if a.prefs_ui.built {
                     w_set_val($&a.prefs_ui.screen, a.prefs_ui.upd.inp_mirror, a.upd.mirror_buf + "")
+                }
+                a.needs_full_redraw = true
+            }
+            << true
+        }
+        << true
+    }
+
+    if a.prefs_open && a.prefs_tab == 6 && a.prompt_tmpl_editing {
+        if key == 27 {
+            a.prompt_tmpl_editing = false
+            a.needs_full_redraw = true
+            << true
+        }
+        if key == 13 {
+            a.apply_prompt_template_input()
+            << true
+        }
+        if (mods & (pcore.MOD_CMD | pcore.MOD_CTRL)) != 0 && (key == 118 || key == 86) {
+            clip := plat.host_clipboard_get()
+            if clip.len > 0 {
+                a.prompt_tmpl_buf = a.prompt_tmpl_buf + clip
+                if a.prefs_ui.built {
+                    w_set_val($&a.prefs_ui.screen, a.prefs_ui.inp_ui.inp_tmpl, a.prompt_tmpl_buf + "")
+                }
+                a.needs_full_redraw = true
+            }
+            << true
+        }
+        if key == 8 || key == 127 {
+            if a.prompt_tmpl_buf.len > 0 {
+                a.prompt_tmpl_buf = (&a.prompt_tmpl_buf)[0 : a.prompt_tmpl_buf.len - 1]
+                if a.prefs_ui.built {
+                    w_set_val($&a.prefs_ui.screen, a.prefs_ui.inp_ui.inp_tmpl, a.prompt_tmpl_buf + "")
                 }
                 a.needs_full_redraw = true
             }
@@ -242,11 +288,6 @@ pub fn (a &PromptApp) matches_any_workspace_chord(key int, mods int) bool {
     if key == 9 && (mods & pcore.MOD_CTRL) != 0 && (mods & (pcore.MOD_CMD | pcore.MOD_ALT)) == 0 {
         << true
     }
-    if (mods & (pcore.MOD_CTRL | pcore.MOD_ALT)) == (pcore.MOD_CTRL | pcore.MOD_ALT) && (mods & pcore.MOD_CMD) == 0 {
-        if key == pcore.KEY_UP || key == pcore.KEY_DOWN || key == pcore.KEY_LEFT || key == pcore.KEY_RIGHT || key == 99 || key == 67 || key == 13 || key == 8 || key == 127 {
-            << true
-        }
-    }
     << false
 }
 
@@ -307,40 +348,6 @@ pub fn (a $&PromptApp) handle_key_down(key int, mods int) bool {
     if pcore.chord_matches(a.cfg.keys.pin, key, mods, is_mac) {
         a.toggle_always_on_top()
         << true
-    }
-    if pcore.chord_matches(a.cfg.keys.visor, key, mods, is_mac) {
-        a.request_window_snap(pcore.SNAP_TOP)
-        << true
-    }
-    if (mods & (pcore.MOD_CTRL | pcore.MOD_ALT)) == (pcore.MOD_CTRL | pcore.MOD_ALT) && (mods & pcore.MOD_CMD) == 0 {
-        if key == pcore.KEY_UP {
-            a.request_window_snap(pcore.SNAP_TOP)
-            << true
-        }
-        if key == pcore.KEY_DOWN {
-            a.request_window_snap(pcore.SNAP_BOTTOM)
-            << true
-        }
-        if key == pcore.KEY_LEFT {
-            a.request_window_snap(pcore.SNAP_LEFT)
-            << true
-        }
-        if key == pcore.KEY_RIGHT {
-            a.request_window_snap(pcore.SNAP_RIGHT)
-            << true
-        }
-        if key == 99 || key == 67 {
-            a.request_window_snap(pcore.SNAP_CENTER)
-            << true
-        }
-        if key == 13 {
-            a.request_window_snap(pcore.SNAP_MAXIMIZE)
-            << true
-        }
-        if key == 8 || key == 127 {
-            a.request_window_snap(pcore.SNAP_NONE)
-            << true
-        }
     }
     if pcore.chord_matches(a.cfg.keys.close_pane, key, mods, is_mac) {
         _ := a.close_active_pane_or_tab()
@@ -490,7 +497,12 @@ pub fn (a $&PromptApp) handle_text_input(txt &string) bool {
         }
         << true
     }
-    if a.prefs_open && a.prefs_key_recording >= 0 { << true }
+    if a.prefs_open && a.prefs_key_recording >= 0 {
+        if a.prefs_key_recording == KEY_REC_GLOBAL_HOTKEY {
+            a.show_toast(pi18n.tr(a.locale, "lbl_global_hotkey"), pi18n.tr(a.locale, "toast_ghk_need_mod"))
+        }
+        << true
+    }
     if a.prefs_open && a.prefs_tab == 3 && a.prefs_color_editing {
         $hx := a.prefs_color_hex + ""
         for i in 0:txt.len {
@@ -518,6 +530,21 @@ pub fn (a $&PromptApp) handle_text_input(txt &string) bool {
         a.upd.mirror_buf = mb + ""
         if a.prefs_ui.built {
             w_set_val($&a.prefs_ui.screen, a.prefs_ui.upd.inp_mirror, mb + "")
+        }
+        a.needs_full_redraw = true
+        << true
+    }
+    if a.prefs_open && a.prefs_tab == 6 && a.prompt_tmpl_editing {
+        $tb := a.prompt_tmpl_buf + ""
+        for i in 0:txt.len {
+            b := (*txt)[i] & 255
+            if b >= 32 && b < 127 && tb.len < 256 {
+                tb.push_byte(b)
+            }
+        }
+        a.prompt_tmpl_buf = tb + ""
+        if a.prefs_ui.built {
+            w_set_val($&a.prefs_ui.screen, a.prefs_ui.inp_ui.inp_tmpl, tb + "")
         }
         a.needs_full_redraw = true
         << true

@@ -5,6 +5,8 @@ pi18n #prompt/i18n
 plat #prompt/platform
 peng #prompt/engine
 
+pub const KEY_REC_GLOBAL_HOTKEY = 1000
+
 pub struct PromptApp {
     pub cfg pcore.PromptConfig
     pub theme pcore.TermTheme
@@ -46,6 +48,8 @@ pub struct PromptApp {
     pub prefs_color_slot int
     pub prefs_color_hex string
     pub prefs_color_editing bool
+    pub prompt_tmpl_buf string
+    pub prompt_tmpl_editing bool
     pub prefs_key_page int
     pub prefs_key_recording int
     pub prefs_saved_flash bool
@@ -69,11 +73,9 @@ pub struct PromptApp {
     pub tab_plus_hit_x int
     pub want_window_drag bool
     pub want_window_resize bool
-    pub snap_menu_open bool
     pub want_sync_pin bool
-    pub pending_snap_mode int
+    pub global_hotkey_status int
     pub prefs_ui PrefsWidgetHost
-    pub snap_ui SnapWidgetHost
     pub upd UpdateUiState
     pub palette_open bool
     pub palette_query string
@@ -100,8 +102,8 @@ pub fn app_new(w int, h int, cfg pcore.PromptConfig, initial_cwd string) PromptA
     n0 := SplitNode{is_leaf: true, pane_id: 1, vertical: true, ratio_permille: 500, left_idx: -1, right_idx: -1}
     base_title := pcore.shell_display_name(&cfg.shell_name)
     init_pin := cfg.always_on_top
-    init_snap := pcore.sel_i(cfg.window_snap != pcore.SNAP_NONE, cfg.window_snap, -1)
     init_upd := update_ui_state_new(&cfg)
+    init_prompt_tmpl := cfg.xush_prompt + ""
     t0 := TabWorkspace{title: base_title, custom_title: false, nodes: [n0], root_idx: 0, active_pane_id: 1, zoomed_pane_id: 0}
     << PromptApp{
         cfg: cfg,
@@ -144,6 +146,8 @@ pub fn app_new(w int, h int, cfg pcore.PromptConfig, initial_cwd string) PromptA
         prefs_color_slot: 4,
         prefs_color_hex: "",
         prefs_color_editing: false,
+        prompt_tmpl_buf: init_prompt_tmpl,
+        prompt_tmpl_editing: false,
         prefs_key_page: 0,
         prefs_key_recording: -1,
         prefs_saved_flash: false,
@@ -167,11 +171,9 @@ pub fn app_new(w int, h int, cfg pcore.PromptConfig, initial_cwd string) PromptA
         tab_plus_hit_x: 0,
         want_window_drag: false,
         want_window_resize: false,
-        snap_menu_open: false,
         want_sync_pin: init_pin,
-        pending_snap_mode: init_snap,
+        global_hotkey_status: pcore.GLOBAL_HOTKEY_OFF,
         prefs_ui: prefs_widget_host_empty(),
-        snap_ui: snap_widget_host_empty(),
         upd: init_upd,
         palette_open: false,
         palette_query: "",
@@ -351,32 +353,6 @@ pub fn (a $&PromptApp) toggle_always_on_top() {
     a.set_always_on_top(!a.cfg.always_on_top)
 }
 
-pub fn (a $&PromptApp) snap_mode_label(mode int) string {
-    loc := a.locale
-    if mode == pcore.SNAP_TOP { << pi18n.tr3(loc, "顶部下拉吸附", "上部ドロワー吸着", "Top Visor Snap") }
-    if mode == pcore.SNAP_BOTTOM { << pi18n.tr3(loc, "底部吸附", "下部ドック吸着", "Bottom Dock Snap") }
-    if mode == pcore.SNAP_LEFT { << pi18n.tr3(loc, "左侧半屏", "左半分吸着", "Left Half Snap") }
-    if mode == pcore.SNAP_RIGHT { << pi18n.tr3(loc, "右侧半屏", "右半分吸着", "Right Half Snap") }
-    if mode == pcore.SNAP_TOP_LEFT { << pi18n.tr3(loc, "左上四分", "左上吸着", "Top-Left Snap") }
-    if mode == pcore.SNAP_TOP_RIGHT { << pi18n.tr3(loc, "右上四分", "右上吸着", "Top-Right Snap") }
-    if mode == pcore.SNAP_BOTTOM_LEFT { << pi18n.tr3(loc, "左下四分", "左下吸着", "Bottom-Left Snap") }
-    if mode == pcore.SNAP_BOTTOM_RIGHT { << pi18n.tr3(loc, "右下四分", "右下吸着", "Bottom-Right Snap") }
-    if mode == pcore.SNAP_MAXIMIZE { << pi18n.tr3(loc, "铺满桌面", "画面全体吸着", "Maximize to Desktop") }
-    if mode == pcore.SNAP_CENTER { << pi18n.tr3(loc, "居中显示", "中央配置", "Centered Floating") }
-    << pi18n.tr3(loc, "已还原浮动窗口", "フローティング復元", "Restored Floating Window")
-}
-
-pub fn (a $&PromptApp) request_window_snap(mode int) {
-    $eff := mode
-    if mode != pcore.SNAP_NONE && mode != pcore.SNAP_CENTER && a.cfg.window_snap == mode {
-        eff = pcore.SNAP_NONE
-    }
-    a.cfg.window_snap = pcore.sel_i(eff == pcore.SNAP_CENTER, pcore.SNAP_NONE, eff)
-    a.pending_snap_mode = eff
-    a.mark_config_changed()
-    a.show_toast(pi18n.tr3(a.locale, "窗口吸附", "ウィンドウ吸着", "Window Snap"), a.snap_mode_label(eff))
-}
-
 pub fn (a $&PromptApp) apply_profile(name string) bool {
     old_pin := a.cfg.always_on_top
     if !pcore.apply_profile_to_config($&a.cfg, &name) {
@@ -427,7 +403,6 @@ pub fn (a $&PromptApp) tick() bool {
         }
     }
     if a.prefs_open && prefs_widget_tick(a) { dirty = true }
-    if a.snap_menu_open && snap_widget_tick(a) { dirty = true }
     if a.poll_update_events() { dirty = true }
     if a.cfg.cursor_blink {
         a.blink_tick += 1

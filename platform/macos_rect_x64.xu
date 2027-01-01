@@ -5,7 +5,6 @@ $macos !arm64
 
 extern "C" {
     fn pm_msg_rect_0_stret(fn_ptr c_ptr, out_rect c_ptr, obj c_ptr, sel c_ptr) = dynamic
-    fn pm_msg_point_0_x64(fn_ptr c_ptr, obj c_ptr, sel c_ptr) MacPoint = dynamic
 }
 
 fn pm_msg_rect_0(rt &MacObjcRt, obj c_ptr, sel c_ptr) MacRect {
@@ -22,8 +21,4 @@ fn pm_msg_rect_0(rt &MacObjcRt, obj c_ptr, sel c_ptr) MacRect {
         ffi.free(buf)
         << r
     }
-}
-
-fn pm_msg_point_0(rt &MacObjcRt, obj c_ptr, sel c_ptr) MacPoint {
-    unsafe { << pm_msg_point_0_x64(rt.ms, obj, sel) }
 }

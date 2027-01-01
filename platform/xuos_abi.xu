@@ -664,10 +664,10 @@ fn xuos_locale_get() string {
     unsafe {
         desc := ($&buf) as *raw u64
         rc := arch.syscall2(XU_SYS_LOCALE_GET, *desc, u64(16))
-        if rc >= 0xFFFFFFFFFFFFF000u64 { << "zh-CN" }
+        if rc >= 0xFFFFFFFFFFFFF000u64 { << "en-US" }
         n = int(rc)
     }
-    if n <= 0 || n > 16 { << "zh-CN" }
+    if n <= 0 || n > 16 { << "en-US" }
     << buf[0:n]
 }
 

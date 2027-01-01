@@ -1,0 +1,258 @@
+@main
+
+pcore #prompt/core
+plat #prompt/platform
+psh #prompt/shell
+pcomp #prompt/comp
+pzle #prompt/zle
+#archive/zip
+#os
+#strings
+
+struct Suite {
+    passed int
+    failed int
+}
+
+fn (s $&Suite) check(cond bool, msg string) {
+    if cond {
+        s.passed += 1
+    } else {
+        s.failed += 1
+        println("FAIL: " + msg)
+    }
+}
+
+fn try_mkdir_all(p string) {
+    _ := os.mkdir_all(p) >>> (err) {
+        _ := err
+        <<
+    }
+}
+
+fn try_remove_all(p string) {
+    _ := os.remove_all(p) >>> (err) {
+        _ := err
+        <<
+    }
+}
+
+fn try_setenv(k string, v string) {
+    _ := os.setenv(k, v) >>> (err) {
+        _ := err
+        <<
+    }
+}
+
+fn main() {
+    $s := Suite{passed: 0, failed: 0}
+    tmp_root := plat.platform_temp_dir() + "/xush_modern_test_" + str(os.getpid())
+    try_remove_all(tmp_root + "")
+    try_mkdir_all(tmp_root + "/cfg")
+    try_mkdir_all(tmp_root + "/trash")
+    try_mkdir_all(tmp_root + "/work")
+    try_setenv("PROMPT_CONFIG_DIR", tmp_root + "/cfg")
+    try_setenv("XUSH_NO_IMPORT_HIST", "1")
+
+    $env := psh.shell_env_new(tmp_root + "/work")
+    env.set_var(&"PROMPT_TRASH_DIR", &(tmp_root + "/trash"))
+
+    // 1. rm safety guards & trash undo workflow
+    _ := env.eval_line(&"echo hello > a.txt", false)
+    r_dot := env.eval_line(&"rm -rf .", false)
+    s.check(r_dot.exit_code != 0 && plat.try_read(tmp_root + "/work/a.txt", "") == "hello\n", "rm -rf . is refused and keeps files")
+    r_root := env.eval_line(&"rm -rf /", false)
+    s.check(r_root.exit_code != 0, "rm -rf / is refused")
+    r_anc := env.eval_line(&("rm -rf " + tmp_root), false)
+    s.check(r_anc.exit_code != 0, "rm -rf ancestor of cwd is refused")
+
+    // Glob expansion never matches . or ..
+    g_dots := psh.expand_glob_word(&(tmp_root + "/work"), &".*")
+    $saw_dotdot := false
+    for gi in 0:g_dots.len {
+        if g_dots[gi] == "." || g_dots[gi] == ".." { saw_dotdot = true }
+    }
+    s.check(!saw_dotdot, "expand_glob_word .* skips . and ..")
+
+    r_tr := env.eval_line(&"trash a.txt", false)
+    s.check(r_tr.exit_code == 0 && !psh.shell_fs_exists(&(tmp_root + "/work/a.txt")), "trash moves file away")
+    r_tl := env.eval_line(&"trash --list", false)
+    s.check(pcore.index_of(&r_tl.output, "a.txt", 0) >= 0, "trash --list shows trashed item")
+    r_tr_res := env.eval_line(&"trash --restore a.txt", false)
+    s.check(r_tr_res.exit_code == 0 && plat.try_read(tmp_root + "/work/a.txt", "") == "hello\n", "trash --restore restores file")
+
+    r_rmt := env.eval_line(&"rm --trash a.txt", false)
+    s.check(r_rmt.exit_code == 0 && !psh.shell_fs_exists(&(tmp_root + "/work/a.txt")), "rm --trash moves file to trash")
+    _ := env.eval_line(&"trash --restore a.txt", false)
+    _ := env.eval_line(&"trash --empty", false)
+
+    // 2. pack / unpack (.zip, .tar.gz, .gz) + Zip-Slip protection
+    _ := env.eval_line(&"mkdir -p pkg/sub && echo one > pkg/one.txt && echo two > pkg/sub/two.txt", false)
+    r_pz := env.eval_line(&"pack out.zip pkg", false)
+    s.check(r_pz.exit_code == 0, "pack out.zip succeeds")
+    r_uzl := env.eval_line(&"unpack -l out.zip", false)
+    s.check(pcore.index_of(&r_uzl.output, "pkg/sub/two.txt", 0) >= 0, "unpack -l zip lists entries")
+    r_uz := env.eval_line(&"unpack -d ext_zip out.zip", false)
+    s.check(r_uz.exit_code == 0 && plat.try_read(tmp_root + "/work/ext_zip/pkg/sub/two.txt", "") == "two\n", "unpack zip extracts nested file")
+
+    r_pt := env.eval_line(&"pack out.tar.gz pkg", false)
+    s.check(r_pt.exit_code == 0, "pack out.tar.gz succeeds")
+    r_ut := env.eval_line(&"unpack -d ext_tar out.tar.gz", false)
+    s.check(r_ut.exit_code == 0 && plat.try_read(tmp_root + "/work/ext_tar/pkg/one.txt", "") == "one\n", "unpack tar.gz extracts file")
+
+    r_pg := env.eval_line(&"pack a.txt.gz a.txt", false)
+    s.check(r_pg.exit_code == 0, "pack .gz succeeds")
+    r_ug := env.eval_line(&"unpack -d ext_gz a.txt.gz", false)
+    s.check(r_ug.exit_code == 0 && plat.try_read(tmp_root + "/work/ext_gz/a.txt", "") == "hello\n", "unpack .gz extracts file")
+
+    // Craft malicious Zip-Slip archive
+    $zw := zip.new_writer()
+    evil_name := "../evil.txt"
+    evil_body := "pwned"
+    _ := zw.write_file_deflate(&evil_name, &evil_body) >>> (err) {
+        _ := err
+        <<
+    }
+    _ := zw.close() >>> (err) {
+        _ := err
+        <<
+    }
+    evil_bytes := zw.bytes()
+    evil_zip_p := tmp_root + "/work/evil.zip"
+    _ := psh.shell_fs_write(&evil_zip_p, &evil_bytes, false)
+    r_slip := env.eval_line(&"unpack -d ext_evil evil.zip", false)
+    s.check(r_slip.exit_code != 0 && !psh.shell_fs_exists(&(tmp_root + "/work/evil.txt")), "unpack blocks Zip-Slip ../ traversal")
+
+    // 3. fd / tree / du
+    _ := env.eval_line(&"mkdir -p src/.git && echo code > src/app.xu && echo ign > src/.git/HEAD", false)
+    r_fd := env.eval_line(&"fd -e xu src", false)
+    s.check(r_fd.exit_code == 0 && pcore.index_of(&r_fd.output, "app.xu", 0) >= 0 && pcore.index_of(&r_fd.output, "HEAD", 0) < 0, "fd -e xu finds .xu and skips .git")
+    r_tree := env.eval_line(&"tree -L 2 pkg", false)
+    s.check(r_tree.exit_code == 0 && pcore.index_of(&r_tree.output, "one.txt", 0) >= 0 && pcore.index_of(&r_tree.output, "sub/", 0) >= 0, "tree renders directory tree")
+    r_du := env.eval_line(&"du -sh pkg", false)
+    s.check(r_du.exit_code == 0 && pcore.index_of(&r_du.output, "B", 0) >= 0, "du -sh prints human size")
+
+    // 4. grep (RE2, -r, -n, -o, -w, -l, -F) & replace/sd (-i, -p)
+    r_gr := env.eval_line(&"grep -rn 't[w]o' pkg", false)
+    s.check(r_gr.exit_code == 0 && pcore.index_of(&r_gr.output, "two.txt:1:two", 0) >= 0, "grep -rn regex recursive works")
+    r_gl := env.eval_line(&"grep -rl two pkg", false)
+    s.check(r_gl.exit_code == 0 && pcore.index_of(&r_gl.output, "two.txt", 0) >= 0, "grep -rl lists matching files")
+    r_go := env.eval_line(&"echo 'abc123def' | grep -o '[0-9]+'", false)
+    s.check(r_go.exit_code == 0 && strings.trim_space(&r_go.output) == "123", "grep -o extracts matched regex")
+    r_gw := env.eval_line(&"echo 'cat scatter' | grep -w cat", false)
+    s.check(r_gw.exit_code == 0, "grep -w matches whole word")
+    r_gwf := env.eval_line(&"echo 'scatter' | grep -w cat", false)
+    s.check(r_gwf.exit_code == 1, "grep -w skips substring")
+    r_sd := env.eval_line(&"echo 'foo=1 bar=2' | sd '([a-z]+)=([0-9]+)' '$2:$1'", false)
+    s.check(strings.trim_space(&r_sd.output) == "1:foo 2:bar", "sd regex capture group replacement works")
+    r_sdp := env.eval_line(&"replace -p one ONE pkg/one.txt", false)
+    s.check(pcore.index_of(&r_sdp.output, "-one", 0) >= 0 && pcore.index_of(&r_sdp.output, "+ONE", 0) >= 0 && plat.try_read(tmp_root + "/work/pkg/one.txt", "") == "one\n", "replace -p previews without modifying file")
+    r_sdi := env.eval_line(&"replace -i one ONE pkg/one.txt", false)
+    s.check(r_sdi.exit_code == 0 && plat.try_read(tmp_root + "/work/pkg/one.txt", "") == "ONE\n", "replace -i edits file in place")
+
+    // 5. sort, uniq, cut, tr, tee, seq, sha256, date, sleep, basename, dirname, realpath
+    r_so := env.eval_line(&"printf '10\\n2\\n1\\n2\\n' | sort -n -u", false)
+    s.check(r_so.output == "1\n2\n10\n", "sort -n -u numeric unique")
+    r_uq := env.eval_line(&"printf 'a\\na\\nb\\n' | uniq -c", false)
+    s.check(r_uq.output == "2 a\n1 b\n", "uniq -c counts adjacent duplicates")
+    r_ct := env.eval_line(&"echo 'x,y,z' | cut -d , -f 1,3", false)
+    s.check(r_ct.output == "x,z\n", "cut -d , -f 1,3")
+    r_trc := env.eval_line(&"echo 'hello' | tr 'a-z' 'A-Z'", false)
+    s.check(r_trc.output == "HELLO\n", "tr range uppercase")
+    r_tee := env.eval_line(&"echo 'logged' | tee tee_out.txt", false)
+    s.check(r_tee.output == "logged\n" && plat.try_read(tmp_root + "/work/tee_out.txt", "") == "logged\n", "tee writes file and forwards stdout")
+    r_seq := env.eval_line(&"seq -s , 1 2 5", false)
+    s.check(r_seq.output == "1,3,5\n", "seq -s , 1 2 5")
+    r_sha := env.eval_line(&"printf 'abc' | sha256", false)
+    s.check(pcore.starts_with(&r_sha.output, "ba7816bf8f01cfea"), "sha256 matches known NIST vector")
+    r_dt := env.eval_line(&"date -u +%Y-%m-%d", false)
+    s.check(r_dt.exit_code == 0 && r_dt.output.len >= 10, "date -u +%Y-%m-%d outputs ISO date")
+    r_sl := env.eval_line(&"sleep 5ms", false)
+    s.check(r_sl.exit_code == 0, "sleep 5ms succeeds")
+    r_bn := env.eval_line(&"basename /a/b/foo.xu .xu", false)
+    s.check(r_bn.output == "foo\n", "basename strips suffix")
+    r_dn := env.eval_line(&"dirname /a/b/foo.xu", false)
+    s.check(r_dn.output == "/a/b\n", "dirname returns parent")
+
+    // 6. json query, pretty, compact, --keys, --len
+    _ := env.eval_line(&"echo '{\"user\":\"xu\",\"items\":[{\"name\":\"a\"},{\"name\":\"b\"}]}' > data.json", false)
+    r_jq := env.eval_line(&"json -r .items[1].name data.json", false)
+    s.check(r_jq.output == "b\n", "json -r .items[1].name")
+    r_ja := env.eval_line(&"json -r .items[].name data.json", false)
+    s.check(r_ja.output == "a\nb\n", "json -r .items[].name wildcard")
+    r_jk := env.eval_line(&"json --keys . data.json", false)
+    s.check(pcore.index_of(&r_jk.output, "user", 0) >= 0 && pcore.index_of(&r_jk.output, "items", 0) >= 0, "json --keys lists keys")
+    r_jl := env.eval_line(&"json --len .items data.json", false)
+    s.check(r_jl.output == "2\n", "json --len returns array count")
+
+    // 7. Space-safe xargs
+    r_xa := env.eval_line(&"printf 'file one.txt\\nfile two.txt\\n' | xargs -I {} echo '[{}]'", false)
+    s.check(r_xa.output == "[file one.txt]\n[file two.txt]\n", "xargs preserves spaces and does not re-parse")
+
+    // 8. take/mkcd, z frecency, Auto-CD, dot-dot shorthands, typo suggestions
+    r_tk := env.eval_line(&"take alpha/beta", false)
+    s.check(r_tk.exit_code == 0 && pcore.ends_with(&env.cwd, "/alpha/beta"), "take creates nested dir and enters it")
+    _ := env.eval_line(&"...", false)
+    s.check(pcore.ends_with(&env.cwd, "/work"), "... goes up two levels")
+    r_z := env.eval_line(&"z beta", false)
+    s.check(r_z.exit_code == 0 && pcore.ends_with(&env.cwd, "/alpha/beta"), "z jumps to visited dir")
+    _ := env.eval_line(&"..", false)
+    _ := env.eval_line(&"beta", false)
+    s.check(pcore.ends_with(&env.cwd, "/alpha/beta"), "Auto-CD enters directory name directly")
+    _ := env.eval_line(&"...", false)
+    r_typo := env.eval_line(&"grpe", false)
+    s.check(r_typo.exit_code == 127 && pcore.index_of(&r_typo.output, "did you mean: grep", 0) >= 0, "command typo suggests grep")
+
+    // 9. $((...)), [[ ... ]], elif, while, break, continue, lhs | while read, set -euo pipefail, $PIPESTATUS, command -v
+    r_ar := env.eval_line(&"echo $(( (2 + 3) * 4 ))", false)
+    s.check(r_ar.output == "20\n", "arithmetic expansion computes expression")
+    r_db1 := env.eval_line(&"[[ foo.xu == *.xu && 123 =~ ^[0-9]+$ ]]", false)
+    s.check(r_db1.exit_code == 0, "[[ ]] supports glob == and regex =~ and &&")
+    r_el := env.eval_line(&"X=2; if [[ $X -eq 1 ]]; then echo one; elif [[ $X -eq 2 ]]; then echo two; else echo other; fi", false)
+    s.check(r_el.output == "two\n", "if/elif/else/fi works")
+    r_wh := env.eval_line(&"I=0; S=0; while [[ $I -lt 6 ]]; do I=$((I + 1)); if [[ $I -eq 3 ]]; then continue; fi; if [[ $I -eq 5 ]]; then break; fi; S=$((S + I)); done; echo $S", false)
+    s.check(r_wh.output == "7\n", "while/continue/break computes 1+2+4=7")
+    r_pw := env.eval_line(&"N=0; printf 'a\\nb\\nc\\n' | while read -r L; do N=$((N + 1)); done; echo $N", false)
+    s.check(r_pw.output == "3\n", "lhs | while read preserves loop variable mutations")
+    r_pf := env.eval_line(&"set -o pipefail; false | true", false)
+    s.check(r_pf.exit_code != 0 && env.format_pipestatus() == "1 0", "set -o pipefail and PIPESTATUS")
+    r_ps := env.eval_line(&"echo $PIPESTATUS", false)
+    s.check(r_ps.output == "1 0\n", "$PIPESTATUS expands stage codes")
+    r_un := env.eval_line(&"set -u; echo $DEFINITELY_UNSET_XYZ", false)
+    s.check(r_un.exit_code != 0 && pcore.index_of(&r_un.output, "unbound variable", 0) >= 0, "set -u rejects unbound variable")
+    _ := env.eval_line(&"set +u +o pipefail", false)
+    r_ee := env.eval_line(&"set -e; false; echo SHOULD_NOT_RUN", false)
+    s.check(r_ee.exit_code != 0 && pcore.index_of(&r_ee.output, "SHOULD_NOT_RUN", 0) < 0, "set -e stops on error")
+    _ := env.eval_line(&"set +e", false)
+    r_cv := env.eval_line(&"command -v grep", false)
+    s.check(r_cv.exit_code == 0 && strings.trim_space(&r_cv.output) == "grep", "command -v finds builtin")
+
+    // 10. CRLF script, /dev/null, cp -r, multi-source mv, completions & highlighting
+    crlf_script := "A=10\r\nB=20\r\necho $((A + B))\r\n"
+    crlf_p := tmp_root + "/work/crlf.sh"
+    _ := psh.shell_fs_write(&crlf_p, &crlf_script, false)
+    r_cr := env.eval_line(&"source crlf.sh", false)
+    s.check(r_cr.exit_code == 0 && r_cr.output == "30\n", "CRLF script executes cleanly")
+
+    r_dn1 := env.eval_line(&"echo secret > /dev/null", false)
+    r_dn2 := env.eval_line(&"cat < /dev/null", false)
+    s.check(r_dn1.exit_code == 0 && r_dn1.output == "" && r_dn2.output == "", "/dev/null input/output redirection works")
+
+    r_cpr := env.eval_line(&"cp -r pkg pkg_copy", false)
+    s.check(r_cpr.exit_code == 0 && psh.shell_fs_exists(&(tmp_root + "/work/pkg_copy/sub/two.txt")), "cp -r copies directory recursively")
+
+    c_trash := pcomp.complete_line(&env, &"trash --", 8)
+    s.check(c_trash.candidates.len >= 3, "trash flag completion returns options")
+    c_take := pcomp.complete_line(&env, &"take ", 5)
+    $take_all_dir := true
+    for ci in 0:c_take.candidates.len {
+        if !pcore.ends_with(&c_take.candidates[ci], "/") { take_all_dir = false }
+    }
+    s.check(c_take.candidates.len > 0 && take_all_dir, "take completes directories only")
+    hl_kw := pzle.highlight_command_line(&env, &"while [[ 1 -eq 1 ]]; do break; done", &"", true)
+    s.check(pcore.index_of(&hl_kw, "167;139;250", 0) >= 0, "syntax highlighter styles while/[[/break keywords")
+
+    try_remove_all(tmp_root + "")
+    println("xush_modern_test: passed=" + str(s.passed) + " failed=" + str(s.failed))
+    if s.failed > 0 { <<< 1 }
+}

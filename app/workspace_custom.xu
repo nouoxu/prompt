@@ -145,19 +145,22 @@ pub fn (a $&PromptApp) apply_osc_kv(kv &string) {
         a.set_always_on_top(on)
         <<
     }
-    if k == "snap" || k == "window_snap" || k == "window-snap" {
-        if vlow == "toggle" {
-            a.request_window_snap(pcore.SNAP_TOP)
-            <<
+    if k == "global_hotkey" || k == "global-hotkey" || k == "hotkey" || k == "summon_hotkey" || k == "summon-hotkey" {
+        if vlow == "" || vlow == "none" || vlow == "off" || vlow == "disabled" || vlow == "clear" {
+            a.cfg.global_hotkey = pcore.KeyChord{mods: 0, key: 0}
+            a.mark_config_changed()
+            a.show_toast(pi18n.tr(a.locale, "lbl_global_hotkey"), pi18n.tr3(a.locale, "已清除", "解除済み", "Cleared"))
+        } else {
+            parsed := pcore.parse_optional_key_chord(&v, pcore.KeyChord{mods: 0, key: 0})
+            if parsed.key != 0 {
+                a.cfg.global_hotkey = parsed
+                a.mark_config_changed()
+                is_mac := xu_target_os() == plat.PLAT_MACOS
+                a.show_toast(pi18n.tr(a.locale, "lbl_global_hotkey"), pcore.format_key_chord_display(parsed, is_mac))
+            } else {
+                a.show_toast(pi18n.tr(a.locale, "lbl_global_hotkey"), pi18n.tr(a.locale, "toast_ghk_need_mod"))
+            }
         }
-        sm := pcore.parse_snap_mode(&vlow)
-        if sm >= 0 { a.request_window_snap(sm) }
-        <<
-    }
-    if k == "magnetic_snap" || k == "magnetic-snap" || k == "edge_snap" || k == "edge-snap" {
-        if vlow == "toggle" { a.cfg.magnetic_snap = !a.cfg.magnetic_snap }
-        else { a.cfg.magnetic_snap = pcore.parse_bool_val(&vlow, a.cfg.magnetic_snap) }
-        a.mark_config_changed()
         <<
     }
     old_w := a.cfg.window_width
@@ -183,11 +186,6 @@ fn (a $&PromptApp) apply_prompt_ui_cmd(raw_cmd &string) {
     }
     if sub == "pin" && words.len == 1 {
         kv := "pin=toggle"
-        a.apply_osc_kv(&kv)
-        <<
-    }
-    if (sub == "snap" || sub == "visor") && words.len == 1 {
-        kv := pcore.sel_s(sub == "visor", "snap=top", "snap=toggle")
         a.apply_osc_kv(&kv)
         <<
     }

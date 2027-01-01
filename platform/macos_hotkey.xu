@@ -1,0 +1,247 @@
+@prompt/platform
+$macos
+
+pcore #prompt/core
+#ffi
+
+const KEY_PROMPT_MAC_HOTKEY = "prompt.platform.macos.hotkey"
+const PM_HK_INSTALLED = 0
+const PM_HK_HANDLER_REF = 8
+const PM_HK_REF = 16
+const PM_HK_TRIGGERED = 24
+const PM_HK_SIZE = 64
+
+@repr("C")
+struct CarbonHotKeyID {
+    signature u32
+    id u32
+}
+
+extern "C" {
+    fn pm_carbon_app_target(fp c_ptr) c_ptr = dynamic
+    fn pm_carbon_install_handler(fp c_ptr, target c_ptr, cb c_ptr, count u64, specs c_ptr, ud c_ptr, out_ref c_ptr) i32 = dynamic
+    fn pm_carbon_register_hotkey(fp c_ptr, vk u32, mods u32, hkid CarbonHotKeyID, target c_ptr, opts u32, out_ref c_ptr) i32 = dynamic
+    fn pm_carbon_unregister_hotkey(fp c_ptr, hk_ref c_ptr) i32 = dynamic
+}
+
+fn pm_hotkey_handler(next_h c_ptr, ev c_ptr, ud c_ptr) i32 {
+    _ := next_h
+    _ := ev
+    unsafe {
+        if !ffi.is_null(ud) {
+            ffi.write_i64(ud, PM_HK_TRIGGERED, 1)
+        }
+    }
+    << i32(0)
+}
+
+fn pm_map_carbon_vk(key int) int {
+    k := pcore.sel_i(key >= 65 && key <= 90, key + 32, key)
+    if k == 97 { << 0x00 } // a
+    if k == 115 { << 0x01 } // s
+    if k == 100 { << 0x02 } // d
+    if k == 102 { << 0x03 } // f
+    if k == 104 { << 0x04 } // h
+    if k == 103 { << 0x05 } // g
+    if k == 122 { << 0x06 } // z
+    if k == 120 { << 0x07 } // x
+    if k == 99 { << 0x08 } // c
+    if k == 118 { << 0x09 } // v
+    if k == 98 { << 0x0B } // b
+    if k == 113 { << 0x0C } // q
+    if k == 119 { << 0x0D } // w
+    if k == 101 { << 0x0E } // e
+    if k == 114 { << 0x0F } // r
+    if k == 121 { << 0x10 } // y
+    if k == 116 { << 0x11 } // t
+    if k == 49 { << 0x12 } // 1
+    if k == 50 { << 0x13 } // 2
+    if k == 51 { << 0x14 } // 3
+    if k == 52 { << 0x15 } // 4
+    if k == 54 { << 0x16 } // 6
+    if k == 53 { << 0x17 } // 5
+    if k == 61 || k == 43 { << 0x18 } // = / +
+    if k == 57 { << 0x19 } // 9
+    if k == 55 { << 0x1A } // 7
+    if k == 45 { << 0x1B } // -
+    if k == 56 { << 0x1C } // 8
+    if k == 48 { << 0x1D } // 0
+    if k == 93 { << 0x1E } // ]
+    if k == 111 { << 0x1F } // o
+    if k == 117 { << 0x20 } // u
+    if k == 91 { << 0x21 } // [
+    if k == 105 { << 0x22 } // i
+    if k == 112 { << 0x23 } // p
+    if k == 13 { << 0x24 } // Return
+    if k == 108 { << 0x25 } // l
+    if k == 106 { << 0x26 } // j
+    if k == 39 { << 0x27 } // '
+    if k == 107 { << 0x28 } // k
+    if k == 59 { << 0x29 } // ;
+    if k == 92 { << 0x2A } // \
+    if k == 44 { << 0x2B } // ,
+    if k == 47 { << 0x2C } // /
+    if k == 110 { << 0x2D } // n
+    if k == 109 { << 0x2E } // m
+    if k == 46 { << 0x2F } // .
+    if k == 9 { << 0x30 } // Tab
+    if k == 32 { << 0x31 } // Space
+    if k == 96 { << 0x32 } // `
+    if k == 8 || k == 127 { << 0x33 } // Backspace
+    if k == 27 { << 0x35 } // Escape
+    if k == pcore.KEY_F1 { << 0x7A }
+    if k == pcore.KEY_F1 + 1 { << 0x78 }
+    if k == pcore.KEY_F1 + 2 { << 0x63 }
+    if k == pcore.KEY_F1 + 3 { << 0x76 }
+    if k == pcore.KEY_F5 { << 0x60 }
+    if k == pcore.KEY_F1 + 5 { << 0x61 }
+    if k == pcore.KEY_F1 + 6 { << 0x62 }
+    if k == pcore.KEY_F1 + 7 { << 0x64 }
+    if k == pcore.KEY_F1 + 8 { << 0x65 }
+    if k == pcore.KEY_F1 + 9 { << 0x6D }
+    if k == pcore.KEY_F1 + 10 { << 0x67 }
+    if k == pcore.KEY_F12 { << 0x6F }
+    if k == pcore.KEY_HOME { << 0x73 }
+    if k == pcore.KEY_PGUP { << 0x74 }
+    if k == pcore.KEY_DEL { << 0x75 }
+    if k == pcore.KEY_END { << 0x77 }
+    if k == pcore.KEY_PGDN { << 0x79 }
+    if k == pcore.KEY_LEFT { << 0x7B }
+    if k == pcore.KEY_RIGHT { << 0x7C }
+    if k == pcore.KEY_DOWN { << 0x7D }
+    if k == pcore.KEY_UP { << 0x7E }
+    << -1
+}
+
+fn pm_map_carbon_mods(mods int) int {
+    $out := 0
+    if (mods & pcore.MOD_CMD) != 0 { out = out | 256 }
+    if (mods & pcore.MOD_SHIFT) != 0 { out = out | 512 }
+    if (mods & pcore.MOD_ALT) != 0 { out = out | 2048 }
+    if (mods & pcore.MOD_CTRL) != 0 { out = out | 4096 }
+    << out
+}
+
+pub fn host_native_unregister_global_hotkey() {
+    unsafe {
+        b := ffi.process_slot_get(&KEY_PROMPT_MAC_HOTKEY)
+        if ffi.is_null(b) { << }
+        hk_ref := ffi.read_ptr(b, PM_HK_REF)
+        if !ffi.is_null(hk_ref) {
+            carbon := ffi.dlopen(&"/System/Library/Frameworks/Carbon.framework/Carbon")
+            if !ffi.is_null(carbon) {
+                p_unreg := ffi.dlsym(carbon, &"UnregisterEventHotKey")
+                if !ffi.is_null(p_unreg) {
+                    _ := pm_carbon_unregister_hotkey(p_unreg, hk_ref)
+                }
+            }
+            ffi.write_ptr(b, PM_HK_REF, ffi.null())
+        }
+        ffi.write_i64(b, PM_HK_TRIGGERED, 0)
+    }
+}
+
+pub fn host_native_register_global_hotkey(mods int, key int) int {
+    host_native_unregister_global_hotkey()
+    vk := pm_map_carbon_vk(key)
+    if vk < 0 { << pcore.GLOBAL_HOTKEY_FAILED }
+    unsafe {
+        carbon := ffi.dlopen(&"/System/Library/Frameworks/Carbon.framework/Carbon")
+        if ffi.is_null(carbon) { << pcore.GLOBAL_HOTKEY_UNSUPPORTED }
+        p_tgt := ffi.dlsym(carbon, &"GetApplicationEventTarget")
+        p_inst := ffi.dlsym(carbon, &"InstallEventHandler")
+        p_reg := ffi.dlsym(carbon, &"RegisterEventHotKey")
+        if ffi.is_null(p_tgt) || ffi.is_null(p_inst) || ffi.is_null(p_reg) {
+            << pcore.GLOBAL_HOTKEY_UNSUPPORTED
+        }
+        target := pm_carbon_app_target(p_tgt)
+        if ffi.is_null(target) { << pcore.GLOBAL_HOTKEY_FAILED }
+        b := ffi.process_slot_get_or_alloc(&KEY_PROMPT_MAC_HOTKEY, PM_HK_SIZE)
+        if ffi.is_null(b) { << pcore.GLOBAL_HOTKEY_FAILED }
+        if ffi.read_i64(b, PM_HK_INSTALLED) == 0 {
+            spec_buf := ffi.calloc(8)
+            if ffi.is_null(spec_buf) { << pcore.GLOBAL_HOTKEY_FAILED }
+            ffi.write_u32(spec_buf, 0, u32(0x6B657962)) // 'keyb'
+            ffi.write_u32(spec_buf, 4, u32(5))          // kEventHotKeyPressed
+            ist := pm_carbon_install_handler(p_inst, target, c_callback(pm_hotkey_handler), u64(1), spec_buf, b, ffi.offset(b, PM_HK_HANDLER_REF))
+            ffi.free(spec_buf)
+            if ist != i32(0) { << pcore.GLOBAL_HOTKEY_FAILED }
+            ffi.write_i64(b, PM_HK_INSTALLED, 1)
+        }
+        ffi.write_i64(b, PM_HK_TRIGGERED, 0)
+        hkid := CarbonHotKeyID{signature: u32(0x50524D54), id: u32(1)} // 'PRMT'
+        st := pm_carbon_register_hotkey(p_reg, u32(vk), u32(pm_map_carbon_mods(mods)), hkid, target, u32(0), ffi.offset(b, PM_HK_REF))
+        if st == i32(0) { << pcore.GLOBAL_HOTKEY_ACTIVE }
+        ffi.write_ptr(b, PM_HK_REF, ffi.null())
+        << pcore.GLOBAL_HOTKEY_FAILED
+    }
+}
+
+pub fn host_native_poll_global_hotkey() bool {
+    unsafe {
+        b := ffi.process_slot_get(&KEY_PROMPT_MAC_HOTKEY)
+        if ffi.is_null(b) { << false }
+        if ffi.read_i64(b, PM_HK_TRIGGERED) != 0 {
+            ffi.write_i64(b, PM_HK_TRIGGERED, 0)
+            << true
+        }
+    }
+    << false
+}
+
+pub fn host_native_toggle_summon_window() bool {
+    rt := pm_load_rt(true)
+    if !rt.ok { << false }
+    $shown := false
+    unsafe {
+        $pool := ffi.null()
+        if !ffi.is_null(rt.push) { pool = pm_pool_push(rt.push) }
+        c_nsapp := pm_get_class(rt.cls, &"NSApplication")
+        if !ffi.is_null(c_nsapp) {
+            nsapp := pm_msg_ptr_0(rt.ms, c_nsapp, pm_sel_reg(rt.sel, &"sharedApplication"))
+            if !ffi.is_null(nsapp) {
+                targets := pm_prompt_windows(&rt, nsapp)
+                is_active := pm_msg_u8_0(rt.ms, nsapp, pm_sel_reg(rt.sel, &"isActive")) != u8(0)
+                is_hidden := pm_msg_u8_0(rt.ms, nsapp, pm_sel_reg(rt.sel, &"isHidden")) != u8(0)
+                $win_vis := false
+                if targets.len > 0 {
+                    w0 := targets[0]
+                    v := pm_msg_u8_0(rt.ms, w0, pm_sel_reg(rt.sel, &"isVisible")) != u8(0)
+                    m := pm_msg_u8_0(rt.ms, w0, pm_sel_reg(rt.sel, &"isMiniaturized")) != u8(0)
+                    win_vis = v && !m
+                }
+                if is_active && !is_hidden && win_vis {
+                    pm_msg_void_1p(rt.ms, nsapp, pm_sel_reg(rt.sel, &"hide:"), ffi.null())
+                    shown = false
+                } else {
+                    pm_msg_void_1p(rt.ms, nsapp, pm_sel_reg(rt.sel, &"unhide:"), ffi.null())
+                    s_is_min := pm_sel_reg(rt.sel, &"isMiniaturized")
+                    s_demin := pm_sel_reg(rt.sel, &"deminiaturize:")
+                    s_front := pm_sel_reg(rt.sel, &"makeKeyAndOrderFront:")
+                    s_cv := pm_sel_reg(rt.sel, &"contentView")
+                    s_mfr := pm_sel_reg(rt.sel, &"makeFirstResponder:")
+                    for ti in 0:targets.len {
+                        nswin := targets[ti]
+                        if pm_msg_u8_0(rt.ms, nswin, s_is_min) != u8(0) {
+                            pm_msg_void_1p(rt.ms, nswin, s_demin, ffi.null())
+                        }
+                        pm_msg_void_1p(rt.ms, nswin, s_front, ffi.null())
+                        pm_make_window_non_opaque(&rt, nswin)
+                        cv := pm_msg_ptr_0(rt.ms, nswin, s_cv)
+                        if !ffi.is_null(cv) {
+                            _ := pm_msg_u8_1p(rt.ms, nswin, s_mfr, cv)
+                        }
+                    }
+                    pm_msg_void_1b(rt.ms, nsapp, pm_sel_reg(rt.sel, &"activateIgnoringOtherApps:"), u8(1))
+                    s_act := pm_sel_reg(rt.sel, &"activate")
+                    if pm_msg_u8_1p(rt.ms, nsapp, pm_sel_reg(rt.sel, &"respondsToSelector:"), s_act) != u8(0) {
+                        pm_msg_void_0(rt.ms, nsapp, s_act)
+                    }
+                    shown = true
+                }
+            }
+        }
+        if !ffi.is_null(rt.pop) && !ffi.is_null(pool) { pm_pool_pop(rt.pop, pool) }
+    }
+    << shown
+}

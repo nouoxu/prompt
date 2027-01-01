@@ -2,6 +2,11 @@
 
 #strings
 
+pub const GLOBAL_HOTKEY_OFF = 0
+pub const GLOBAL_HOTKEY_ACTIVE = 1
+pub const GLOBAL_HOTKEY_FAILED = 2
+pub const GLOBAL_HOTKEY_UNSUPPORTED = 3
+
 // Modifier + key chord representation for customizable workspace keybindings.
 pub struct KeyChord {
     pub mods int
@@ -34,7 +39,6 @@ pub struct KeyBindings {
     pub toolbelt KeyChord
     pub quit KeyChord
     pub pin KeyChord
-    pub visor KeyChord
 }
 
 pub fn chord_eq(a KeyChord, b KeyChord) bool {
@@ -68,8 +72,7 @@ pub fn keybindings_default() KeyBindings {
         font_reset: KeyChord{mods: MOD_CMD, key: 48}, // Cmd+0
         toolbelt: KeyChord{mods: cs, key: 98},       // Cmd+Shift+B
         quit: KeyChord{mods: MOD_CMD, key: 113},    // Cmd+Q
-        pin: KeyChord{mods: cs, key: 97},           // Cmd+Shift+A
-        visor: KeyChord{mods: cs, key: 117}         // Cmd+Shift+U
+        pin: KeyChord{mods: cs, key: 97}            // Cmd+Shift+A
     }
 }
 
@@ -106,6 +109,10 @@ fn parse_key_name(name &string) int {
     if low == "minus" { << 45 }
     if low == "equal" || low == "equals" || low == "plus" { << 61 }
     if low == "slash" { << 47 }
+    if low == "grave" || low == "backtick" || low == "tilde" || low == "~" { << 96 }
+    if low == "semicolon" { << 59 }
+    if low == "quote" || low == "apostrophe" { << 39 }
+    if low == "backslash" { << 92 }
     if low == "lbracket" { << 91 }
     if low == "rbracket" { << 93 }
     << 0
@@ -127,6 +134,10 @@ fn format_key_name(key int, upper bool) string {
     if key == KEY_PGDN { << sel_s(upper, "PgDn", "pgdn") }
     if key == KEY_DEL { << sel_s(upper, "Del", "del") }
     if key == KEY_INS { << sel_s(upper, "Ins", "ins") }
+    if key == 96 { << sel_s(upper, "`", "grave") }
+    if key == 92 { << sel_s(upper, "\\", "backslash") }
+    if key == 59 { << sel_s(upper, ";", "semicolon") }
+    if key == 39 { << sel_s(upper, "'", "quote") }
     if key >= KEY_F1 && key <= KEY_F12 {
         fn_num := (key - KEY_F1) + 1
         << sel_s(upper, "F", "f") + str(fn_num)
@@ -206,7 +217,23 @@ pub fn parse_key_chord(spec &string, default_mods int, fallback KeyChord) KeyCho
     << KeyChord{mods: mods, key: k}
 }
 
+pub fn is_valid_global_hotkey(c KeyChord) bool {
+    << c.key != 0 && ((c.mods & (MOD_CMD | MOD_CTRL | MOD_ALT)) != 0 || (c.key >= KEY_F1 && c.key <= KEY_F12))
+}
+
+pub fn parse_optional_key_chord(spec &string, fallback KeyChord) KeyChord {
+    trimmed := strings.trim_space(spec)
+    low := to_lower_ascii(&trimmed)
+    if low.len == 0 || low == "none" || low == "off" || low == "disabled" || low == "clear" {
+        << KeyChord{mods: 0, key: 0}
+    }
+    parsed := parse_key_chord(&low, 0, KeyChord{mods: 0, key: 0})
+    if is_valid_global_hotkey(parsed) { << parsed }
+    << fallback
+}
+
 pub fn format_key_chord_config(c KeyChord) string {
+    if c.key == 0 { << "" }
     $out := ""
     if (c.mods & MOD_CMD) != 0 { out = out + "cmd+" }
     if (c.mods & MOD_CTRL) != 0 { out = out + "ctrl+" }
@@ -216,6 +243,7 @@ pub fn format_key_chord_config(c KeyChord) string {
 }
 
 pub fn format_key_chord_display(c KeyChord, is_macos bool) string {
+    if c.key == 0 { << "" }
     $eff := c.mods
     $out := ""
     if (eff & MOD_CMD) != 0 {
@@ -354,10 +382,6 @@ pub fn apply_keybind_config_kv(keys $&KeyBindings, key &string, val &string) boo
         keys.pin = parse_key_chord(val, cs, keys.pin)
         << true
     }
-    if *key == "keybind_visor" {
-        keys.visor = parse_key_chord(val, cs, keys.visor)
-        << true
-    }
     << false
 }
 
@@ -395,11 +419,10 @@ pub fn serialize_nondefault_keybinds(keys &KeyBindings) string {
     push_kb_line($&o, "keybind_toolbelt", keys.toolbelt, def.toolbelt)
     push_kb_line($&o, "keybind_quit", keys.quit, def.quit)
     push_kb_line($&o, "keybind_pin", keys.pin, def.pin)
-    push_kb_line($&o, "keybind_visor", keys.visor, def.visor)
     << o
 }
 
-pub fn keybind_slot_count() int { << 26 }
+pub fn keybind_slot_count() int { << 25 }
 
 pub fn keybind_slot_id(idx int) string {
     if idx == 0 { << "palette" }
@@ -426,8 +449,7 @@ pub fn keybind_slot_id(idx int) string {
     if idx == 21 { << "font_reset" }
     if idx == 22 { << "toolbelt" }
     if idx == 23 { << "quit" }
-    if idx == 24 { << "pin" }
-    << "visor"
+    << "pin"
 }
 
 pub fn keybind_slot_title(idx int) string {
@@ -455,8 +477,7 @@ pub fn keybind_slot_title(idx int) string {
     if idx == 21 { << "Reset Font Size" }
     if idx == 22 { << "Toggle Toolbelt" }
     if idx == 23 { << "Quit Prompt" }
-    if idx == 24 { << "Toggle Always on Top (Pin)" }
-    << "Toggle Top Visor (Quake)"
+    << "Toggle Always on Top (Pin)"
 }
 
 pub fn keybind_slot_get(keys &KeyBindings, idx int) KeyChord {
@@ -484,8 +505,7 @@ pub fn keybind_slot_get(keys &KeyBindings, idx int) KeyChord {
     if idx == 21 { << keys.font_reset }
     if idx == 22 { << keys.toolbelt }
     if idx == 23 { << keys.quit }
-    if idx == 24 { << keys.pin }
-    << keys.visor
+    << keys.pin
 }
 
 pub fn keybind_slot_set(keys $&KeyBindings, idx int, c KeyChord) {
@@ -514,7 +534,6 @@ pub fn keybind_slot_set(keys $&KeyBindings, idx int, c KeyChord) {
     else if idx == 22 { keys.toolbelt = c }
     else if idx == 23 { keys.quit = c }
     else if idx == 24 { keys.pin = c }
-    else if idx == 25 { keys.visor = c }
 }
 
 pub fn keybinds_use_bare_alt(keys &KeyBindings) bool {

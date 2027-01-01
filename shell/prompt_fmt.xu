@@ -79,6 +79,17 @@ fn read_git_branch(cwd &string) string {
     << ""
 }
 
+fn format_duration_badge(ms int) string {
+    if ms < 50 { << "" }
+    if ms < 1000 { << str(ms) + "ms" }
+    << str(ms / 1000) + "." + str((ms % 1000) / 100) + "s"
+}
+
+fn effective_prompt_symbol(e &ShellEnv) string {
+    if e.prompt_symbol.len > 0 { << e.prompt_symbol + "" }
+    << "❯"
+}
+
 fn render_prompt_template(e &ShellEnv, tmpl &string) string {
     esc := pcore.esc()
     $out := ""
@@ -119,6 +130,17 @@ fn render_prompt_template(e &ShellEnv, tmpl &string) string {
                 i += 2
                 ->
             }
+            if nc == 71 { // \G -> formatted git branch badge
+                br := read_git_branch(&e.cwd)
+                if br.len > 0 { out = out + " ( " + br + ")" }
+                i += 2
+                ->
+            }
+            if nc == 100 { // \d -> last command duration badge
+                out = out + format_duration_badge(e.last_cmd_ms)
+                i += 2
+                ->
+            }
             if nc == 63 { // \? -> exit status glyph
                 badge := pcore.sel_s(e.last_exit == 0,
                     esc + "[1;38;2;16;185;129m●" + esc + "[0m",
@@ -128,7 +150,7 @@ fn render_prompt_template(e &ShellEnv, tmpl &string) string {
                 ->
             }
             if nc == 36 { // \$ -> prompt symbol
-                out = out + "❯"
+                out = out + effective_prompt_symbol(e)
                 i += 2
                 ->
             }
@@ -164,12 +186,66 @@ fn render_prompt_template(e &ShellEnv, tmpl &string) string {
 
 fn default_prompt_body(e &ShellEnv) string {
     esc := pcore.esc()
-    badge := pcore.sel_s(e.last_exit == 0,
-        esc + "[1;38;2;16;185;129m●" + esc + "[0m",
-        esc + "[1;38;2;244;63;94m×" + esc + "[0m")
+    rst := esc + "[0m"
+    ok := e.last_exit == 0
+    badge := pcore.sel_s(ok,
+        esc + "[1;38;2;16;185;129m●" + rst,
+        esc + "[1;38;2;244;63;94m×" + rst)
     home := e.home_dir()
     disp_cwd := shorten_home_path(&e.cwd, &home)
-    << badge + " " + esc + "[1;38;2;225;29;72mxush" + esc + "[0m:" + esc + "[1;38;2;56;189;248m" + disp_cwd + esc + "[0m " + esc + "[38;2;148;163;184m❯" + esc + "[0m "
+    sym := effective_prompt_symbol(e)
+    $br := ""
+    if e.prompt_show_git { br = read_git_branch(&e.cwd) }
+    $dur := ""
+    if e.prompt_show_duration { dur = format_duration_badge(e.last_cmd_ms) }
+
+    if e.prompt_style == pcore.PROMPT_STYLE_POWERLINE {
+        st_bg := pcore.sel_s(ok, "5;150;105", "225;29;72")
+        $out := esc + "[48;2;" + st_bg + ";1;38;2;255;255;255m " + pcore.sel_s(ok, "●", "×") + " xush "
+        out = out + esc + "[38;2;" + st_bg + ";48;2;30;58;95m"
+        out = out + esc + "[1;38;2;224;242;254;48;2;30;58;95m " + disp_cwd + " "
+        $prev_bg := "30;58;95"
+        if br.len > 0 {
+            out = out + esc + "[38;2;" + prev_bg + ";48;2;91;33;182m"
+            out = out + esc + "[1;38;2;243;232;255;48;2;91;33;182m  " + br + " "
+            prev_bg = "91;33;182"
+        }
+        if dur.len > 0 {
+            out = out + esc + "[38;2;" + prev_bg + ";48;2;51;65;85m"
+            out = out + esc + "[38;2;253;230;138;48;2;51;65;85m " + dur + " "
+            prev_bg = "51;65;85"
+        }
+        out = out + rst + esc + "[38;2;" + prev_bg + "m" + rst + " "
+        out = out + esc + "[1;38;2;" + pcore.sel_s(ok, "56;189;248", "244;63;94") + "m" + sym + rst + " "
+        << out
+    }
+    if e.prompt_style == pcore.PROMPT_STYLE_MINIMAL {
+        $out := esc + "[1;38;2;56;189;248m" + disp_cwd + rst
+        if br.len > 0 { out = out + " " + esc + "[38;2;167;139;250m " + br + rst }
+        if dur.len > 0 { out = out + " " + esc + "[38;2;148;163;184m" + dur + rst }
+        sym_col := pcore.sel_s(ok, "16;185;129", "244;63;94")
+        << out + " " + esc + "[1;38;2;" + sym_col + "m" + sym + rst + " "
+    }
+    if e.prompt_style == pcore.PROMPT_STYLE_TWOLINE {
+        $u := e.get_var(&"USER")
+        if u.len == 0 { u = e.get_var(&"USERNAME") }
+        $h := e.get_var(&"HOSTNAME")
+        if h.len == 0 { h = e.get_var(&"HOST") }
+        $who := "xush"
+        if u.len > 0 && h.len > 0 { who = u + "@" + h }
+        else if u.len > 0 { who = u }
+        $l1 := esc + "[38;2;100;116;139m╭─ " + rst + badge + " " + esc + "[1;38;2;225;29;72m" + who + rst
+        l1 = l1 + "  " + esc + "[1;38;2;56;189;248m" + disp_cwd + rst
+        if br.len > 0 { l1 = l1 + "  " + esc + "[38;2;167;139;250m " + br + rst }
+        if dur.len > 0 { l1 = l1 + "  " + esc + "[38;2;245;158;11m" + dur + rst }
+        sym_col := pcore.sel_s(ok, "56;189;248", "244;63;94")
+        l2 := esc + "[38;2;100;116;139m╰─ " + rst + esc + "[1;38;2;" + sym_col + "m" + sym + rst + " "
+        << l1 + "\r\n" + l2
+    }
+    $out := badge + " " + esc + "[1;38;2;225;29;72mxush" + rst + ":" + esc + "[1;38;2;56;189;248m" + disp_cwd + rst
+    if br.len > 0 { out = out + " " + esc + "[38;2;167;139;250m " + br + rst }
+    if dur.len > 0 { out = out + " " + esc + "[38;2;245;158;11m" + dur + rst }
+    << out + " " + esc + "[38;2;148;163;184m" + sym + rst + " "
 }
 
 fn format_osc7_uri_path(cwd &string) string {

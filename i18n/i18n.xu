@@ -41,6 +41,7 @@ pub fn tr(loc int, key string) string {
     if key == "tab_colors" { << tr3(loc, "配色", "カラー", "Colors") }
     if key == "tab_keys" { << tr3(loc, "快捷键", "キー", "Keys") }
     if key == "tab_updates" { << tr3(loc, "更新", "更新", "Updates") }
+    if key == "tab_input" { << tr3(loc, "输入区", "入力欄", "Input") }
     if key == "tab_behavior" { << tr3(loc, "行为与Shell", "動作とシェル", "Behavior") }
     if key == "upd_title" { << tr3(loc, "软件更新（SHA-256 校验）", "ソフトウェア更新 (SHA-256 検証)", "Software Updates (SHA-256 Verified)") }
     if key == "upd_check" { << tr3(loc, "检查更新", "更新を確認", "Check Updates") }
@@ -88,7 +89,6 @@ pub fn tr(loc int, key string) string {
     if key == "zoomed_on" { << tr3(loc, "放大", "最大化", "ZOOM") }
     if key == "readonly_on" { << tr3(loc, "只读", "ロック", "LOCKED") }
     if key == "pin_on" { << tr3(loc, "置顶", "固定", "PIN") }
-    if key == "lbl_win_snap" { << tr3(loc, "窗口置顶与边缘吸附", "最前面固定と画面端吸着", "Window Pin & Edge Snap") }
     if key == "btn_new" { << tr3(loc, "新建", "新規", "New") }
     if key == "btn_delete" { << tr3(loc, "删除", "削除", "Delete") }
     if key == "btn_reset_keys" { << tr3(loc, "恢复默认", "初期化", "Reset Defaults") }
@@ -102,6 +102,13 @@ pub fn tr(loc int, key string) string {
     if key == "lbl_core_colors" { << tr3(loc, "核心色槽", "基本カラー", "Core Slots") }
     if key == "lbl_ansi_colors" { << tr3(loc, "ANSI 16 色", "ANSI 16 色", "ANSI 16 Colors") }
     if key == "lbl_press_key" { << tr3(loc, "按下快捷键...", "キーを入力...", "Press chord...") }
+    if key == "lbl_global_hotkey" { << tr3(loc, "系统全局唤起快捷键", "グローバル呼出キー", "Global Summon Hotkey") }
+    if key == "lbl_global_hotkey_desc" { << tr3(loc, "在任意应用中快速显示或隐藏 Prompt（如 Opt+Space）", "どのアプリからでも Prompt を表示/非表示", "Show or hide Prompt from any app (e.g. Opt+Space)") }
+    if key == "lbl_global_hotkey_err" { << tr3(loc, "该组合键与系统或其他应用冲突，请换一个快捷键", "システムまたは他アプリと競合しています", "Shortcut conflicts with system/app; try another") }
+    if key == "lbl_global_hotkey_na" { << tr3(loc, "当前平台暂不支持系统全局快捷键", "この環境ではグローバルキー非対応", "System global hotkeys are unsupported here") }
+    if key == "btn_set_hotkey" { << tr3(loc, "点击录制...", "クリックで設定...", "Click to record...") }
+    if key == "btn_clear" { << tr3(loc, "清除", "解除", "Clear") }
+    if key == "toast_ghk_need_mod" { << tr3(loc, "全局快捷键需包含 Cmd / Ctrl / Opt 修饰键或功能键 F1-F12", "Cmd / Ctrl / Opt または F1-F12 を含めてください", "Global hotkey requires Cmd/Ctrl/Opt modifier or F1-F12") }
     if key == "ctx_copy" { << tr3(loc, "复制", "コピー", "Copy") }
     if key == "ctx_copy_link" { << tr3(loc, "复制链接", "リンクをコピー", "Copy Link") }
     if key == "ctx_paste" { << tr3(loc, "粘贴", "ペースト", "Paste") }
@@ -120,7 +127,6 @@ pub fn tr(loc int, key string) string {
     if key == "ctx_export" { << tr3(loc, "导出会话记录", "ログを保存", "Export Transcript") }
     if key == "ctx_clear" { << tr3(loc, "清屏", "クリア", "Clear Scrollback") }
     if key == "ctx_pin" { << tr3(loc, "窗口置顶", "最前面に固定", "Always on Top") }
-    if key == "ctx_visor" { << tr3(loc, "顶部下拉吸附", "上部ドロワー吸着", "Top Visor Snap") }
     if key == "ctx_settings" { << tr3(loc, "设置...", "設定...", "Settings...") }
     if key == "ctx_close" { << tr3(loc, "关闭窗格", "ペインを閉じる", "Close Pane") }
     if key == "paste_dlg_title" { << tr3(loc, "确认多行粘贴", "複数行ペースト確認", "Confirm Multi-line Paste") }
@@ -137,7 +143,6 @@ pub fn tr(loc int, key string) string {
     if key == "tip_win_min" { << tr3(loc, "最小化", "最小化", "Minimize") }
     if key == "tip_win_max" { << tr3(loc, "最大化", "最大化", "Maximize") }
     if key == "tip_win_restore" { << tr3(loc, "还原", "元に戻す", "Restore") }
-    if key == "tip_snap" { << tr3(loc, "窗口吸附与分屏 · Shift 顶部下拉", "ウィンドウ吸着 · Shift 上部ドロワー", "Window Snap · Shift: Top Visor") }
     if key == "tip_split" { << tr3(loc, "分屏 · Shift/右键 水平", "分割 · Shift/右クリック 水平", "Split · Shift/Right: Horiz") }
     if key == "tip_split_v" { << tr3(loc, "垂直分屏", "左右分割", "Split Vertically") }
     if key == "tip_split_h" { << tr3(loc, "水平分屏", "上下分割", "Split Horizontally") }

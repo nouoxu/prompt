@@ -243,6 +243,9 @@ pub fn complete_line(env &psh.ShellEnv, line &string, cursor_byte int) Completio
             else if sub == "chrome" { vals = ["compact", "full", "zen"] }
             else if sub == "tabbar" { vals = ["auto", "bottom", "hidden", "top"] }
             else if sub == "cursor" { vals = ["bar", "block", "underline"] }
+            else if sub == "prompt-style" { vals = ["classic", "custom", "minimal", "powerline", "twoline"] }
+            else if sub == "input-style" { vals = ["card", "plain", "tint", "underline"] }
+            else if sub == "prompt-symbol" { vals = ["$", "reset", "»", "λ", "➜", "❯"] }
             else if sub == "scrollbar" { vals = ["always", "auto", "never"] }
             else if sub == "locale" { vals = ["en-US", "ja-JP", "zh-CN"] }
             else if sub == "osc52" { vals = ["off", "read-write", "write-only"] }
@@ -252,9 +255,11 @@ pub fn complete_line(env &psh.ShellEnv, line &string, cursor_byte int) Completio
                     sub == "copy-select" || sub == "bold-bright" || sub == "paste-sanitize" ||
                     sub == "highlight" || sub == "autosuggest" || sub == "option-meta" ||
                     sub == "auto-close" || sub == "confirm-paste" || sub == "timestamps" ||
-                    sub == "welcome" || sub == "toolbelt" || sub == "readonly" { vals = ["off", "on"] }
-            else if sub == "pin" || sub == "magnetic-snap" { vals = ["off", "on", "toggle"] }
-            else if sub == "snap" { vals = ["bl", "bottom", "br", "center", "left", "maximize", "none", "restore", "right", "tl", "top", "tr", "visor"] }
+                    sub == "welcome" || sub == "toolbelt" || sub == "readonly" ||
+                    sub == "prompt-git" || sub == "prompt-duration" ||
+                    sub == "history-substring" || sub == "import-history" { vals = ["off", "on"] }
+            else if sub == "pin" { vals = ["off", "on", "toggle"] }
+            else if sub == "hotkey" { vals = ["cmd+shift+space", "ctrl+grave", "off", "opt+space"] }
             else if sub == "bg" || sub == "fg" || sub == "cursor-color" || sub == "selection" ||
                     sub == "accent" || sub == "title" { vals = ["reset"] }
             if vals.len > 0 {
@@ -271,11 +276,70 @@ pub fn complete_line(env &psh.ShellEnv, line &string, cursor_byte int) Completio
         << CompletionResult{common_suffix: compute_common_suffix(cur_tok.len, &m, " "), replace_start: tok_start, replace_end: cpos, candidates: m}
     }
 
-    // 4b) Option flag completion for `ls`
+    // 4b) Option flag completion for `ls` and modern xush builtins
     if cmd0 == "ls" && pcore.starts_with(&cur_tok, "-") {
         ls_opts := ["-1", "-A", "-S", "-a", "-d", "-h", "-l", "-la", "-lah", "-ld", "-lh", "-lht", "-ln", "-n", "-r", "-t"]
         m := filter_by_prefix(&ls_opts, &cur_tok)
         << CompletionResult{common_suffix: compute_common_suffix(cur_tok.len, &m, " "), replace_start: tok_start, replace_end: cpos, candidates: m}
+    }
+    if cmd0 == "trash" && words.len == 2 && pcore.starts_with(&cur_tok, "-") {
+        opts := ["--empty", "--list", "--restore", "-l", "-r"]
+        m := filter_by_prefix(&opts, &cur_tok)
+        << CompletionResult{common_suffix: compute_common_suffix(cur_tok.len, &m, " "), replace_start: tok_start, replace_end: cpos, candidates: m}
+    }
+    if cmd0 == "unpack" && pcore.starts_with(&cur_tok, "-") {
+        opts := ["--list", "-d", "-l"]
+        m := filter_by_prefix(&opts, &cur_tok)
+        << CompletionResult{common_suffix: compute_common_suffix(cur_tok.len, &m, " "), replace_start: tok_start, replace_end: cpos, candidates: m}
+    }
+    if cmd0 == "fd" && pcore.starts_with(&cur_tok, "-") {
+        opts := ["-H", "-I", "-a", "-d", "-e", "-g", "-s", "-t"]
+        m := filter_by_prefix(&opts, &cur_tok)
+        << CompletionResult{common_suffix: compute_common_suffix(cur_tok.len, &m, " "), replace_start: tok_start, replace_end: cpos, candidates: m}
+    }
+    if (cmd0 == "replace" || cmd0 == "sd") && pcore.starts_with(&cur_tok, "-") {
+        opts := ["--fixed", "--ignore-case", "--preview", "-1", "-F", "-c", "-i", "-p"]
+        m := filter_by_prefix(&opts, &cur_tok)
+        << CompletionResult{common_suffix: compute_common_suffix(cur_tok.len, &m, " "), replace_start: tok_start, replace_end: cpos, candidates: m}
+    }
+    if cmd0 == "json" && pcore.starts_with(&cur_tok, "-") {
+        opts := ["--get", "--keys", "--len", "-c", "-p", "-r"]
+        m := filter_by_prefix(&opts, &cur_tok)
+        << CompletionResult{common_suffix: compute_common_suffix(cur_tok.len, &m, " "), replace_start: tok_start, replace_end: cpos, candidates: m}
+    }
+    if cmd0 == "set" {
+        opts := ["+e", "+o", "+u", "-e", "-euo", "-o", "-u", "errexit", "nounset", "pipefail"]
+        m := filter_by_prefix(&opts, &cur_tok)
+        << CompletionResult{common_suffix: compute_common_suffix(cur_tok.len, &m, " "), replace_start: tok_start, replace_end: cpos, candidates: m}
+    }
+    if cmd0 == "z" && words.len >= 2 {
+        if pcore.starts_with(&cur_tok, "-") {
+            opts := ["-c", "-l"]
+            m := filter_by_prefix(&opts, &cur_tok)
+            << CompletionResult{common_suffix: compute_common_suffix(cur_tok.len, &m, " "), replace_start: tok_start, replace_end: cpos, candidates: m}
+        }
+        $zpool := []string{}
+        for zi in 0:env.z_paths.len { zpool.push(env.z_paths[zi] + "") }
+        if zpool.len > 0 {
+            $zm := []string{}
+            qlow := pcore.to_lower_ascii(&cur_tok)
+            for zi in 0:zpool.len {
+                plow := pcore.to_lower_ascii(&zpool[zi])
+                if qlow.len == 0 || pcore.index_of(&plow, qlow + "", 0) >= 0 {
+                    push_unique_sorted($&zm, zpool[zi] + "")
+                }
+            }
+            if zm.len > 0 {
+                psh.sort_strings_inplace($&zm)
+                << CompletionResult{common_suffix: compute_common_suffix(cur_tok.len, &zm, " "), replace_start: tok_start, replace_end: cpos, candidates: zm}
+            }
+        }
+    }
+    if cmd0 == "pack" && words.len == 2 && cur_tok.len > 0 {
+        exts := [cur_tok + ".tar.gz", cur_tok + ".tgz", cur_tok + ".zip"]
+        if pcore.index_of_byte(&cur_tok, 46, 0) < 0 {
+            << CompletionResult{common_suffix: "", replace_start: tok_start, replace_end: cpos, candidates: exts}
+        }
     }
 
     // 5) `unset` / `export` variable name completion
@@ -286,7 +350,7 @@ pub fn complete_line(env &psh.ShellEnv, line &string, cursor_byte int) Completio
     }
 
     // 6) Directory-only vs General Path completion
-    dirs_only := cmd0 == "cd" || cmd0 == "pushd" || cmd0 == "mkdir"
+    dirs_only := cmd0 == "cd" || cmd0 == "pushd" || cmd0 == "mkdir" || cmd0 == "take" || cmd0 == "mkcd" || cmd0 == "tree" || cmd0 == "du"
     $pr := complete_path_token(env, &cur_tok, dirs_only)
     pr.replace_start = tok_start
     pr.replace_end = cpos

@@ -1,0 +1,663 @@
+@prompt/shell
+
+pcore #prompt/core
+#regexp
+#strings
+
+// Integer arithmetic evaluator `$(( ... ))`, `[[ ... ]]` test engine,
+// and Levenshtein command/directory typo suggestions.
+
+struct ArithState {
+    src string
+    pos int
+    len int
+    ok bool
+    err_msg string
+}
+
+fn ap_peek(st &ArithState) int {
+    if st.pos >= st.len { << 0 }
+    << st.src[st.pos] & 255
+}
+
+fn ap_skip_ws(st $&ArithState) {
+    while st.pos < st.len {
+        c := st.src[st.pos] & 255
+        if c == 32 || c == 9 || c == 10 || c == 13 { st.pos += 1 }
+        else { <- }
+    }
+}
+
+fn ap_match_str(st $&ArithState, s string) bool {
+    ap_skip_ws(st)
+    if st.pos + s.len > st.len { << false }
+    if st.src[st.pos : st.pos + s.len] == s {
+        st.pos += s.len
+        << true
+    }
+    << false
+}
+
+fn ap_match_op2_not_eq(st $&ArithState, op1 int) bool {
+    ap_skip_ws(st)
+    if st.pos >= st.len { << false }
+    if (st.src[st.pos] & 255) != op1 { << false }
+    if st.pos + 1 < st.len {
+        nb := st.src[st.pos + 1] & 255
+        if nb == 61 || nb == op1 { << false }
+    }
+    st.pos += 1
+    << true
+}
+
+fn ap_is_ident_start(c int) bool {
+    << (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || c == 95
+}
+
+fn ap_is_ident_char(c int) bool {
+    << ap_is_ident_start(c) || (c >= 48 && c <= 57)
+}
+
+fn ap_parse_int_lit(st $&ArithState) int {
+    ap_skip_ws(st)
+    start := st.pos
+    if st.pos + 1 < st.len && (st.src[st.pos] & 255) == 48 {
+        nx := st.src[st.pos + 1] & 255
+        if nx == 120 || nx == 88 { // 0x
+            st.pos += 2
+            $v := 0
+            $digits := 0
+            while st.pos < st.len {
+                hn := pcore.hex_nibble(st.src[st.pos] & 255)
+                if hn < 0 { <- }
+                v = v * 16 + hn
+                st.pos += 1
+                digits += 1
+            }
+            if digits == 0 { st.ok = false  st.err_msg = "invalid hex literal" }
+            << v
+        }
+        if nx == 98 || nx == 66 { // 0b
+            st.pos += 2
+            $v := 0
+            $digits := 0
+            while st.pos < st.len {
+                c := st.src[st.pos] & 255
+                if c != 48 && c != 49 { <- }
+                v = v * 2 + (c - 48)
+                st.pos += 1
+                digits += 1
+            }
+            if digits == 0 { st.ok = false  st.err_msg = "invalid binary literal" }
+            << v
+        }
+        if nx == 111 || nx == 79 { // 0o
+            st.pos += 2
+            $v := 0
+            $digits := 0
+            while st.pos < st.len {
+                c := st.src[st.pos] & 255
+                if c < 48 || c > 55 { <- }
+                v = v * 8 + (c - 48)
+                st.pos += 1
+                digits += 1
+            }
+            if digits == 0 { st.ok = false  st.err_msg = "invalid octal literal" }
+            << v
+        }
+    }
+    $v := 0
+    $is_oct := st.pos < st.len && (st.src[st.pos] & 255) == 48
+    $digits := 0
+    while st.pos < st.len {
+        c := st.src[st.pos] & 255
+        if c < 48 || c > 57 { <- }
+        st.pos += 1
+        digits += 1
+    }
+    if digits == 0 {
+        st.ok = false
+        st.err_msg = "expected number"
+        << 0
+    }
+    raw := st.src[start : st.pos]
+    if is_oct && raw.len > 1 {
+        $ov := 0
+        for i in 0:raw.len {
+            d := (raw[i] & 255) - 48
+            if d < 0 || d > 7 {
+                st.ok = false
+                st.err_msg = "invalid octal digit"
+                << 0
+            }
+            ov = ov * 8 + d
+        }
+        << ov
+    }
+    for i in 0:raw.len {
+        v = v * 10 + ((raw[i] & 255) - 48)
+    }
+    << v
+}
+
+fn ap_read_ident(st $&ArithState) string {
+    ap_skip_ws(st)
+    if st.pos < st.len && (st.src[st.pos] & 255) == 36 { st.pos += 1 }
+    start := st.pos
+    if st.pos >= st.len || !ap_is_ident_start(st.src[st.pos] & 255) { << "" }
+    st.pos += 1
+    while st.pos < st.len && ap_is_ident_char(st.src[st.pos] & 255) {
+        st.pos += 1
+    }
+    << st.src[start : st.pos]
+}
+
+fn ap_eval_var_val(env $&ShellEnv, name &string, depth int) int {
+    if depth > 8 || name.len == 0 { << 0 }
+    raw := env.get_var(name)
+    t := strings.trim_space(&raw)
+    if t.len == 0 { << 0 }
+    $sub := ArithState{src: t + "", pos: 0, len: t.len, ok: true, err_msg: ""}
+    v := ap_parse_assign(env, $&sub, depth + 1)
+    if !sub.ok { << pcore.parse_int_def(&t, 0) }
+    << v
+}
+
+fn ap_parse_primary(env $&ShellEnv, st $&ArithState, depth int) int {
+    if !st.ok || depth > 24 { << 0 }
+    ap_skip_ws(st)
+    if st.pos >= st.len {
+        st.ok = false
+        st.err_msg = "unexpected end of expression"
+        << 0
+    }
+    c := ap_peek(st)
+    if c == 40 { // '('
+        st.pos += 1
+        v := ap_parse_assign(env, st, depth + 1)
+        if !ap_match_str(st, ")") {
+            st.ok = false
+            st.err_msg = "missing ')'"
+        }
+        << v
+    }
+    if c >= 48 && c <= 57 {
+        << ap_parse_int_lit(st)
+    }
+    if c == 36 || ap_is_ident_start(c) {
+        nm := ap_read_ident(st)
+        if nm.len == 0 {
+            st.ok = false
+            st.err_msg = "invalid identifier"
+            << 0
+        }
+        << ap_eval_var_val(env, &nm, depth + 1)
+    }
+    st.ok = false
+    st.err_msg = "unexpected token in arithmetic expression"
+    << 0
+}
+
+fn ap_parse_unary(env $&ShellEnv, st $&ArithState, depth int) int {
+    if !st.ok || depth > 24 { << 0 }
+    ap_skip_ws(st)
+    c := ap_peek(st)
+    if c == 43 && !(st.pos + 1 < st.len && (st.src[st.pos + 1] & 255) == 43) {
+        st.pos += 1
+        << ap_parse_unary(env, st, depth + 1)
+    }
+    if c == 45 && !(st.pos + 1 < st.len && (st.src[st.pos + 1] & 255) == 45) {
+        st.pos += 1
+        << 0 - ap_parse_unary(env, st, depth + 1)
+    }
+    if c == 33 {
+        st.pos += 1
+        v := ap_parse_unary(env, st, depth + 1)
+        << pcore.sel_i(v == 0, 1, 0)
+    }
+    if c == 126 {
+        st.pos += 1
+        << -1 - ap_parse_unary(env, st, depth + 1)
+    }
+    << ap_parse_primary(env, st, depth)
+}
+
+fn ap_pow(base int, exp int) int {
+    if exp <= 0 { << 1 }
+    $res := 1
+    $b := base
+    $e := exp
+    if e > 62 { e = 62 }
+    while e > 0 {
+        if (e & 1) != 0 { res = res * b }
+        e = e >> 1
+        if e > 0 { b = b * b }
+    }
+    << res
+}
+
+fn ap_parse_power(env $&ShellEnv, st $&ArithState, depth int) int {
+    base := ap_parse_unary(env, st, depth)
+    if st.ok && ap_match_str(st, "**") {
+        exp := ap_parse_power(env, st, depth + 1)
+        if exp < 0 { << 0 }
+        << ap_pow(base, exp)
+    }
+    << base
+}
+
+fn ap_parse_mul(env $&ShellEnv, st $&ArithState, depth int) int {
+    $v := ap_parse_power(env, st, depth)
+    while st.ok {
+        ap_skip_ws(st)
+        if st.pos >= st.len { <- }
+        c := ap_peek(st)
+        if c == 42 && !(st.pos + 1 < st.len && ((st.src[st.pos + 1] & 255) == 42 || (st.src[st.pos + 1] & 255) == 61)) {
+            st.pos += 1
+            rhs := ap_parse_power(env, st, depth)
+            v = v * rhs
+        } else if c == 47 && !(st.pos + 1 < st.len && (st.src[st.pos + 1] & 255) == 61) {
+            st.pos += 1
+            rhs := ap_parse_power(env, st, depth)
+            if rhs == 0 {
+                st.ok = false
+                st.err_msg = "division by zero"
+                << 0
+            }
+            v = v / rhs
+        } else if c == 37 && !(st.pos + 1 < st.len && (st.src[st.pos + 1] & 255) == 61) {
+            st.pos += 1
+            rhs := ap_parse_power(env, st, depth)
+            if rhs == 0 {
+                st.ok = false
+                st.err_msg = "division by zero"
+                << 0
+            }
+            v = v % rhs
+        } else {
+            <-
+        }
+    }
+    << v
+}
+
+fn ap_parse_add(env $&ShellEnv, st $&ArithState, depth int) int {
+    $v := ap_parse_mul(env, st, depth)
+    while st.ok {
+        ap_skip_ws(st)
+        if ap_match_op2_not_eq(st, 43) {
+            v = v + ap_parse_mul(env, st, depth)
+        } else if ap_match_op2_not_eq(st, 45) {
+            v = v - ap_parse_mul(env, st, depth)
+        } else {
+            <-
+        }
+    }
+    << v
+}
+
+fn ap_parse_shift(env $&ShellEnv, st $&ArithState, depth int) int {
+    $v := ap_parse_add(env, st, depth)
+    while st.ok {
+        if ap_match_str(st, "<<") {
+            sh := ap_parse_add(env, st, depth)
+            if sh >= 0 && sh < 63 { v = v << sh } else { v = 0 }
+        } else if ap_match_str(st, ">>") {
+            sh := ap_parse_add(env, st, depth)
+            if sh >= 0 && sh < 63 { v = v >> sh } else { v = 0 }
+        } else {
+            <-
+        }
+    }
+    << v
+}
+
+fn ap_parse_rel(env $&ShellEnv, st $&ArithState, depth int) int {
+    $v := ap_parse_shift(env, st, depth)
+    while st.ok {
+        if ap_match_str(st, "<=") {
+            rhs := ap_parse_shift(env, st, depth)
+            v = pcore.sel_i(v <= rhs, 1, 0)
+        } else if ap_match_str(st, ">=") {
+            rhs := ap_parse_shift(env, st, depth)
+            v = pcore.sel_i(v >= rhs, 1, 0)
+        } else if ap_match_op2_not_eq(st, 60) {
+            rhs := ap_parse_shift(env, st, depth)
+            v = pcore.sel_i(v < rhs, 1, 0)
+        } else if ap_match_op2_not_eq(st, 62) {
+            rhs := ap_parse_shift(env, st, depth)
+            v = pcore.sel_i(v > rhs, 1, 0)
+        } else {
+            <-
+        }
+    }
+    << v
+}
+
+fn ap_parse_eq(env $&ShellEnv, st $&ArithState, depth int) int {
+    $v := ap_parse_rel(env, st, depth)
+    while st.ok {
+        if ap_match_str(st, "==") {
+            rhs := ap_parse_rel(env, st, depth)
+            v = pcore.sel_i(v == rhs, 1, 0)
+        } else if ap_match_str(st, "!=") {
+            rhs := ap_parse_rel(env, st, depth)
+            v = pcore.sel_i(v != rhs, 1, 0)
+        } else {
+            <-
+        }
+    }
+    << v
+}
+
+fn ap_parse_bitand(env $&ShellEnv, st $&ArithState, depth int) int {
+    $v := ap_parse_eq(env, st, depth)
+    while st.ok && ap_match_op2_not_eq(st, 38) {
+        rhs := ap_parse_eq(env, st, depth)
+        v = v & rhs
+    }
+    << v
+}
+
+fn ap_parse_bitxor(env $&ShellEnv, st $&ArithState, depth int) int {
+    $v := ap_parse_bitand(env, st, depth)
+    while st.ok && ap_match_op2_not_eq(st, 94) {
+        rhs := ap_parse_bitand(env, st, depth)
+        v = v ^ rhs
+    }
+    << v
+}
+
+fn ap_parse_bitor(env $&ShellEnv, st $&ArithState, depth int) int {
+    $v := ap_parse_bitxor(env, st, depth)
+    while st.ok && ap_match_op2_not_eq(st, 124) {
+        rhs := ap_parse_bitxor(env, st, depth)
+        v = v | rhs
+    }
+    << v
+}
+
+fn ap_parse_logand(env $&ShellEnv, st $&ArithState, depth int) int {
+    $v := ap_parse_bitor(env, st, depth)
+    while st.ok && ap_match_str(st, "&&") {
+        rhs := ap_parse_bitor(env, st, depth)
+        v = pcore.sel_i(v != 0 && rhs != 0, 1, 0)
+    }
+    << v
+}
+
+fn ap_parse_logor(env $&ShellEnv, st $&ArithState, depth int) int {
+    $v := ap_parse_logand(env, st, depth)
+    while st.ok && ap_match_str(st, "||") {
+        rhs := ap_parse_logand(env, st, depth)
+        v = pcore.sel_i(v != 0 || rhs != 0, 1, 0)
+    }
+    << v
+}
+
+fn ap_parse_ternary(env $&ShellEnv, st $&ArithState, depth int) int {
+    cond := ap_parse_logor(env, st, depth)
+    if st.ok && ap_match_str(st, "?") {
+        t_val := ap_parse_assign(env, st, depth + 1)
+        if !ap_match_str(st, ":") {
+            st.ok = false
+            st.err_msg = "missing ':' in ternary expression"
+            << 0
+        }
+        f_val := ap_parse_ternary(env, st, depth + 1)
+        << pcore.sel_i(cond != 0, t_val, f_val)
+    }
+    << cond
+}
+
+fn ap_parse_assign(env $&ShellEnv, st $&ArithState, depth int) int {
+    if !st.ok || depth > 24 { << 0 }
+    ap_skip_ws(st)
+    saved := st.pos
+    if st.pos < st.len && ap_is_ident_start(st.src[st.pos] & 255) {
+        nm := ap_read_ident(st)
+        ap_skip_ws(st)
+        $op := 0
+        if ap_match_str(st, "+=") { op = 1 }
+        else if ap_match_str(st, "-=") { op = 2 }
+        else if ap_match_str(st, "*=") { op = 3 }
+        else if ap_match_str(st, "/=") { op = 4 }
+        else if ap_match_str(st, "%=") { op = 5 }
+        else if st.pos < st.len && (st.src[st.pos] & 255) == 61 && !(st.pos + 1 < st.len && (st.src[st.pos + 1] & 255) == 61) {
+            st.pos += 1
+            op = 6
+        }
+        if op > 0 {
+            rhs := ap_parse_assign(env, st, depth + 1)
+            if !st.ok { << 0 }
+            $res := rhs
+            if op != 6 {
+                cur := ap_eval_var_val(env, &nm, depth + 1)
+                if op == 1 { res = cur + rhs }
+                else if op == 2 { res = cur - rhs }
+                else if op == 3 { res = cur * rhs }
+                else if op == 4 {
+                    if rhs == 0 {
+                        st.ok = false
+                        st.err_msg = "division by zero"
+                        << 0
+                    }
+                    res = cur / rhs
+                } else if op == 5 {
+                    if rhs == 0 {
+                        st.ok = false
+                        st.err_msg = "division by zero"
+                        << 0
+                    }
+                    res = cur % rhs
+                }
+            }
+            rs := str(res)
+            env.set_var(&nm, &rs)
+            << res
+        }
+        st.pos = saved
+    }
+    << ap_parse_ternary(env, st, depth)
+}
+
+pub fn eval_arith_expr(env $&ShellEnv, expr &string, ok $&bool) int {
+    trimmed := strings.trim_space(expr)
+    if trimmed.len == 0 {
+        *ok = true
+        << 0
+    }
+    $st := ArithState{src: trimmed + "", pos: 0, len: trimmed.len, ok: true, err_msg: ""}
+    $val := ap_parse_assign(env, $&st, 0)
+    while st.ok && ap_match_str($&st, ",") {
+        val = ap_parse_assign(env, $&st, 0)
+    }
+    ap_skip_ws($&st)
+    if st.pos != st.len {
+        st.ok = false
+    }
+    *ok = st.ok
+    if !st.ok { << 0 }
+    << val
+}
+
+// ===== [[ ... ]] Extended Test Engine =====
+
+fn dbr_regex_match(text &string, pat &string) bool {
+    << regexp.match_string(*pat + "", text) >>> (err) {
+        _ := err
+        << false
+    }
+}
+
+fn dbr_str_lt(a &string, b &string) bool {
+    lim := pcore.min_i(a.len, b.len)
+    for i in 0:lim {
+        ca := (*a)[i] & 255
+        cb := (*b)[i] & 255
+        if ca != cb { << ca < cb }
+    }
+    << a.len < b.len
+}
+
+fn eval_dbl_unary(cwd &string, op &string, val &string) bool {
+    if *op == "-z" { << val.len == 0 }
+    if *op == "-n" { << val.len > 0 }
+    fp := normalize_dir_path(cwd, val)
+    if *op == "-e" { << shell_fs_exists(&fp) }
+    if *op == "-d" { << shell_fs_is_dir(&fp) }
+    if *op == "-f" { << shell_fs_exists(&fp) && !shell_fs_is_dir(&fp) }
+    if *op == "-s" { << shell_fs_size(&fp) > 0 }
+    $ok := false
+    ent := shell_fs_lstat_entry(&fp, val, $&ok)
+    if !ok { << false }
+    if *op == "-L" || *op == "-h" { << ent.is_symlink }
+    if *op == "-r" { << true }
+    if *op == "-w" { << (ent.mode == 0) || ((ent.mode & 146) != 0) }
+    if *op == "-x" { << ent.is_exec || ((ent.mode & 73) != 0) }
+    << false
+}
+
+fn eval_dbl_range(cwd &string, args &[]string, lo int, hi int, ok $&bool) bool {
+    if lo >= hi {
+        *ok = false
+        << false
+    }
+    // Split on top-level ||
+    $depth := 0
+    $i := lo
+    while i < hi {
+        tk := args[i]
+        if tk == "(" { depth += 1 }
+        else if tk == ")" && depth > 0 { depth -= 1 }
+        else if depth == 0 && tk == "||" {
+            lhs := eval_dbl_range(cwd, args, lo, i, ok)
+            if !*ok { << false }
+            if lhs { << true }
+            << eval_dbl_range(cwd, args, i + 1, hi, ok)
+        }
+        i += 1
+    }
+    // Split on top-level &&
+    depth = 0
+    i = lo
+    while i < hi {
+        tk := args[i]
+        if tk == "(" { depth += 1 }
+        else if tk == ")" && depth > 0 { depth -= 1 }
+        else if depth == 0 && tk == "&&" {
+            lhs := eval_dbl_range(cwd, args, lo, i, ok)
+            if !*ok { << false }
+            if !lhs { << false }
+            << eval_dbl_range(cwd, args, i + 1, hi, ok)
+        }
+        i += 1
+    }
+    // Leading negation
+    if args[lo] == "!" {
+        v := eval_dbl_range(cwd, args, lo + 1, hi, ok)
+        << !v
+    }
+    // Parenthesized group
+    if args[lo] == "(" && args[hi - 1] == ")" {
+        << eval_dbl_range(cwd, args, lo + 1, hi - 1, ok)
+    }
+    rem := hi - lo
+    if rem == 1 {
+        << args[lo].len > 0
+    }
+    if rem == 2 {
+        op := args[lo]
+        val := args[lo + 1]
+        << eval_dbl_unary(cwd, &op, &val)
+    }
+    if rem >= 3 {
+        lhs := args[lo]
+        op := args[lo + 1]
+        rhs := args[lo + 2]
+        if op == "=" || op == "==" { << glob_match(&rhs, &lhs) }
+        if op == "!=" { << !glob_match(&rhs, &lhs) }
+        if op == "=~" { << dbr_regex_match(&lhs, &rhs) }
+        if op == "<" { << dbr_str_lt(&lhs, &rhs) }
+        if op == ">" { << dbr_str_lt(&rhs, &lhs) }
+        li := pcore.parse_int_def(&lhs, 0)
+        ri := pcore.parse_int_def(&rhs, 0)
+        if op == "-eq" { << li == ri }
+        if op == "-ne" { << li != ri }
+        if op == "-lt" { << li < ri }
+        if op == "-le" { << li <= ri }
+        if op == "-gt" { << li > ri }
+        if op == "-ge" { << li >= ri }
+    }
+    *ok = false
+    << false
+}
+
+pub fn eval_dbl_bracket(cwd &string, args &[]string) int {
+    if args.len < 2 || args[0] != "[[" || args[args.len - 1] != "]]" {
+        << 2
+    }
+    if args.len == 2 { << 1 }
+    $ok := true
+    res := eval_dbl_range(cwd, args, 1, args.len - 1, $&ok)
+    if !ok { << 2 }
+    << pcore.sel_i(res, 0, 1)
+}
+
+// ===== Levenshtein Typo Suggestion =====
+
+fn levenshtein_dist(a &string, b &string) int {
+    m := a.len
+    n := b.len
+    if m == 0 { << n }
+    if n == 0 { << m }
+    if m > 48 || n > 48 { << 99 }
+    $prev := []int{}
+    $cur := []int{}
+    for j in 0:(n + 1) {
+        prev.push(j)
+        cur.push(0)
+    }
+    for i in 1:(m + 1) {
+        cur[0] = i
+        ca := (*a)[i - 1] & 255
+        for j in 1:(n + 1) {
+            cb := (*b)[j - 1] & 255
+            cost := pcore.sel_i(ca == cb, 0, 1)
+            d_del := prev[j] + 1
+            d_ins := cur[j - 1] + 1
+            d_sub := prev[j - 1] + cost
+            $best := pcore.min_i(d_del, d_ins)
+            if d_sub < best { best = d_sub }
+            cur[j] = best
+        }
+        for j in 0:(n + 1) {
+            prev[j] = cur[j]
+        }
+    }
+    << prev[n]
+}
+
+pub fn suggest_closest_match(target &string, candidates &[]string) string {
+    if target.len == 0 || candidates.len == 0 { << "" }
+    t_low := pcore.to_lower_ascii(target)
+    $max_d := 2
+    if t_low.len <= 2 { max_d = 1 }
+    else if t_low.len >= 8 { max_d = 3 }
+    $best_d := max_d + 1
+    $best_s := ""
+    for i in 0:candidates.len {
+        cand := candidates[i]
+        if cand.len == 0 { -> }
+        c_low := pcore.to_lower_ascii(&cand)
+        if c_low == t_low { << cand + "" }
+        diff := cand.len - target.len
+        if diff > max_d || diff < (0 - max_d) { -> }
+        d := levenshtein_dist(&t_low, &c_low)
+        if d < best_d {
+            best_d = d
+            best_s = cand + ""
+        }
+    }
+    << best_s
+}

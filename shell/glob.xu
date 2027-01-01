@@ -1,6 +1,7 @@
 @prompt/shell
 
 pcore #prompt/core
+plat #prompt/platform
 
 pub fn glob_has_meta(word &string) bool {
     for i in 0:word.len {
@@ -172,17 +173,25 @@ fn split_win_segments(rest &string, min_keep int) []string {
 }
 
 pub fn normalize_dir_path(cwd &string, target &string) string {
-    t_unc := is_win_unc_prefix(target)
-    t_drv := has_win_drive_prefix(target)
+    $t_eff := *target + ""
+    if xu_target_os() == plat.PLAT_WINDOWS && t_eff.len >= 2 && (t_eff[0] & 255) == 47 && is_ascii_alpha(t_eff[1] & 255) && (t_eff.len == 2 || (t_eff[2] & 255) == 47) {
+        $drv_s := ""
+        drv_s.push_byte(to_upper_ascii_byte(t_eff[1] & 255))
+        drv_s.push_byte(58)
+        if t_eff.len == 2 { t_eff = drv_s + "\\" }
+        else { t_eff = drv_s + t_eff[2 : t_eff.len] }
+    }
+    t_unc := is_win_unc_prefix(&t_eff)
+    t_drv := has_win_drive_prefix(&t_eff)
     c_unc := is_win_unc_prefix(cwd)
     c_drv := has_win_drive_prefix(cwd)
 
-    if t_unc || (!t_drv && c_unc && !(target.len > 0 && is_path_sep_byte((*target)[0] & 255))) {
+    if t_unc || (!t_drv && c_unc && !(t_eff.len > 0 && is_path_sep_byte(t_eff[0] & 255))) {
         $raw := ""
         if t_unc {
-            raw = (*target)[2 : target.len]
+            raw = t_eff[2 : t_eff.len]
         } else {
-            raw = (*cwd)[2 : cwd.len] + "\\" + *target
+            raw = (*cwd)[2 : cwd.len] + "\\" + t_eff
         }
         // Preserve \\server\share when resolving .. inside a UNC path.
         segs := split_win_segments(&raw, 2)
@@ -198,20 +207,20 @@ pub fn normalize_dir_path(cwd &string, target &string) string {
         $drv_b := 67
         $rest := ""
         if t_drv {
-            drv_b = to_upper_ascii_byte((*target)[0] & 255)
-            if target.len == 2 || is_path_sep_byte((*target)[2] & 255) {
-                rest = (*target)[2 : target.len]
+            drv_b = to_upper_ascii_byte(t_eff[0] & 255)
+            if t_eff.len == 2 || is_path_sep_byte(t_eff[2] & 255) {
+                rest = t_eff[2 : t_eff.len]
             } else if c_drv && to_upper_ascii_byte((*cwd)[0] & 255) == drv_b {
-                rest = (*cwd)[2 : cwd.len] + "\\" + (*target)[2 : target.len]
+                rest = (*cwd)[2 : cwd.len] + "\\" + t_eff[2 : t_eff.len]
             } else {
-                rest = (*target)[2 : target.len]
+                rest = t_eff[2 : t_eff.len]
             }
-        } else if target.len > 0 && is_path_sep_byte((*target)[0] & 255) {
+        } else if t_eff.len > 0 && is_path_sep_byte(t_eff[0] & 255) {
             drv_b = to_upper_ascii_byte((*cwd)[0] & 255)
-            rest = (*target)[1 : target.len]
+            rest = t_eff[1 : t_eff.len]
         } else {
             drv_b = to_upper_ascii_byte((*cwd)[0] & 255)
-            rest = (*cwd)[2 : cwd.len] + "\\" + *target
+            rest = (*cwd)[2 : cwd.len] + "\\" + t_eff
         }
         $drv := ""
         drv.push_byte(drv_b)
@@ -225,7 +234,7 @@ pub fn normalize_dir_path(cwd &string, target &string) string {
         << out
     }
 
-    $raw := *target + ""
+    $raw := t_eff + ""
     if !pcore.starts_with(&raw, "/") {
         if *cwd == "/" { raw = "/" + raw }
         else { raw = *cwd + "/" + raw }
@@ -289,6 +298,7 @@ pub fn expand_glob_word(cwd &string, word &string) []string {
     $matches := []string{}
     for i in 0:items.len {
         nm := items[i].name + ""
+        if nm == "." || nm == ".." { -> }
         if !want_dot && pcore.starts_with(&nm, ".") { -> }
         if glob_match(&pat, &nm) {
             matches.push(dir_prefix + nm)
@@ -299,4 +309,66 @@ pub fn expand_glob_word(cwd &string, word &string) []string {
     }
     sort_strings_inplace($&matches)
     << matches
+}
+
+fn strip_trailing_seps(p &string) string {
+    $out := *p + ""
+    while out.len > 1 && is_path_sep_byte(out[out.len - 1] & 255) {
+        if out.len == 3 && has_win_drive_prefix(&out) { <- }
+        if out.len == 2 && is_win_unc_prefix(&out) { <- }
+        out = out[0 : out.len - 1]
+    }
+    << out
+}
+
+pub fn is_dangerous_rm_target(raw_arg &string, full_path &string, cwd &string, real_home &string) bool {
+    if *raw_arg == "." || *raw_arg == ".." || *raw_arg == "./" || *raw_arg == "../" || *raw_arg == ".\\" || *raw_arg == "..\\" {
+        << true
+    }
+    fp := strip_trailing_seps(full_path)
+    if fp == "/" || fp == "\\" || fp == "\\\\" { << true }
+    if has_win_drive_prefix(&fp) && (fp.len == 2 || (fp.len == 3 && is_path_sep_byte(fp[2] & 255))) {
+        << true
+    }
+    if is_win_unc_prefix(&fp) {
+        rest := fp[2 : fp.len]
+        segs := split_win_segments(&rest, 0)
+        if segs.len <= 2 { << true }
+    }
+    is_win := xu_target_os() == plat.PLAT_WINDOWS
+    if real_home.len > 1 {
+        rh := strip_trailing_seps(real_home)
+        if is_win {
+            if pcore.to_lower_ascii(&fp) == pcore.to_lower_ascii(&rh) { << true }
+        } else if fp == rh {
+            << true
+        }
+    }
+    cw := strip_trailing_seps(cwd)
+    fp_c := pcore.sel_s(is_win, pcore.to_lower_ascii(&fp), fp + "")
+    cw_c := pcore.sel_s(is_win, pcore.to_lower_ascii(&cw), cw + "")
+    if fp_c.len > 0 && cw_c.len > fp_c.len && pcore.starts_with(&cw_c, fp_c + "") {
+        nb := cw_c[fp_c.len] & 255
+        if is_path_sep_byte(nb) { << true }
+    }
+    << false
+}
+
+pub fn shell_copy_recursive(src &string, dst &string) bool {
+    if !shell_fs_is_dir(src) {
+        sentinel := "__COPY_REC_ERR__"
+        data := plat.try_read(*src + "", sentinel + "")
+        if data == sentinel { << false }
+        << shell_fs_write(dst, &data, false)
+    }
+    if !shell_fs_mkdir(dst, true) { << false }
+    items := shell_fs_list_dir(src)
+    for i in 0:items.len {
+        nm := items[i].name + ""
+        if nm == "." || nm == ".." { -> }
+        sc := join_dir_child(src, &nm)
+        dc := join_dir_child(dst, &nm)
+        if !shell_copy_recursive(&sc, &dc) { << false }
+    }
+    << true
 }

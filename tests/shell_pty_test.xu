@@ -407,7 +407,7 @@ fn test_phase5_workspace_ux_palette_and_selection(s $&TestSuite) {
     app.prefs_tab = 4
     app.prefs_key_page = 0
     app.render($&raster, $&fonts)
-    _ := app.handle_pointer_down(px + pw - 136, py + 159) // click row 0 chord button (Command Palette)
+    _ := app.handle_pointer_down(px + pw - 136, py + 208) // click row 0 chord button (Command Palette)
     s.check(app.prefs_key_recording == 0, "Keys tab entered recording mode on row 0")
     _ := app.handle_key_down(111, pcore.MOD_CMD | pcore.MOD_ALT) // Cmd+Alt+O
     s.check(app.prefs_key_recording == -1 && pcore.chord_matches(app.cfg.keys.palette, 111, pcore.MOD_CMD | pcore.MOD_ALT, true), "Keys tab recorded Cmd+Alt+O chord for palette")
@@ -478,11 +478,11 @@ fn test_phase5_workspace_ux_palette_and_selection(s $&TestSuite) {
     s.check(cr_opt.candidates.len == 1 && cr_opt.candidates[0] == "option-meta", "comp completed `ui opt` -> option-meta from canonical registry")
     s.check(cr_thm.candidates.len == 1 && cr_thm.candidates[0] == "tokyo-night", "comp completed `ui theme tok` -> tokyo-night")
     s.check(cr_tb.candidates.len == 1 && cr_tb.candidates[0] == "toolbelt", "comp completed `ui tool` -> toolbelt")
-    $tb_hits_ok := papp.TITLEBAR_BTN_COUNT == 6
+    $tb_hits_ok := papp.TITLEBAR_BTN_COUNT == 5
     for bi in 0:papp.TITLEBAR_BTN_COUNT {
         if papp.titlebar_button_index_at(1120, papp.titlebar_button_x(1120, bi) + 10, 14) != bi { tb_hits_ok = false }
     }
-    s.check(tb_hits_ok, "titlebar_button_index_at matched all 6 distinct icon button positions")
+    s.check(tb_hits_ok, "titlebar_button_index_at matched all 5 distinct icon button positions")
 
     // Command Palette top-right close icon button & Paste Dialog top-right close icon button
     app.palette_open = true
@@ -542,9 +542,9 @@ fn test_phase5_workspace_ux_palette_and_selection(s $&TestSuite) {
         <<
     }
 
-    // Toolbelt toggle via titlebar button 4 (after removing top-right Pin), Marks/Paste/Actions tabs, Equalize, Swap, Read-Only, Duplicate, Export
-    _ := app.handle_pointer_down(papp.titlebar_button_x(app.width, 4) + 12, 14)
-    s.check(app.is_toolbelt_visible(), "titlebar button 4 toggled docked Toolbelt sidebar")
+    // Toolbelt toggle via titlebar button 3 (after removing snap button), Marks/Paste/Actions tabs, Equalize, Swap, Read-Only, Duplicate, Export
+    _ := app.handle_pointer_down(papp.titlebar_button_x(app.width, 3) + 12, 14)
+    s.check(app.is_toolbelt_visible(), "titlebar button 3 toggled docked Toolbelt sidebar")
     app.render($&raster, $&fonts)
     $t_x := 0
     $t_y := 0
@@ -771,6 +771,15 @@ fn test_lifted_connected_tabs(s $&TestSuite) {
 }
 
 fn main() {
+    iso_dir := plat.platform_temp_dir() + "/prompt_test_cfg_" + str(os.getpid())
+    _ := os.setenv("PROMPT_CONFIG_DIR", iso_dir + "") >>> (err) {
+        _ := err
+        <<
+    }
+    _ := os.setenv("XUSH_NO_IMPORT_HIST", "1") >>> (err) {
+        _ := err
+        <<
+    }
     $suite := TestSuite{passed: 0, failed: 0}
     test_phase2_native_posix_pty($&suite)
     test_phase3_xush_language_engine($&suite)
@@ -779,6 +788,10 @@ fn main() {
     test_custom_xushrc_and_prompt($&suite)
     test_vi_keys_decscusr_and_fg_pty_handoff($&suite)
     test_lifted_connected_tabs($&suite)
+    _ := os.remove_all(iso_dir) >>> (err) {
+        _ := err
+        <<
+    }
     println("PASS: shell_pty_test.xu completed (" + str(suite.passed) + " passed, " + str(suite.failed) + " failed)")
     if suite.failed > 0 {
         <<< 1

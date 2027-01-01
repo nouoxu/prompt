@@ -6,10 +6,10 @@ plat #prompt/platform
 prend #prompt/render
 #ui/widgets
 
-pub const TITLEBAR_BTN_COUNT = 6
+pub const TITLEBAR_BTN_COUNT = 5
 
 pub fn titlebar_button_x(win_w int, bi int) int {
-    << win_w - 224 + bi * 36
+    << win_w - 188 + bi * 36
 }
 
 pub fn titlebar_button_index_at(win_w int, px int, py int) int {
@@ -168,12 +168,11 @@ fn tab_prog_basename(prog &string) string {
 fn titlebar_tooltip_text(a &PromptApp, bi int) string {
     is_mac := xu_target_os() == plat.PLAT_MACOS
     k := &a.cfg.keys
-    if bi == 0 { << pi18n.tr(a.locale, "tip_snap") }
-    if bi == 1 { << pi18n.tr(a.locale, "tip_palette") + " (" + pcore.format_key_chord_display(k.palette, is_mac) + ")" }
-    if bi == 2 { << pi18n.tr(a.locale, "tip_split") + " (" + pcore.format_key_chord_display(k.split_v, is_mac) + ")" }
-    if bi == 3 { << pi18n.tr(a.locale, "tip_search") + " (" + pcore.format_key_chord_display(k.search, is_mac) + ")" }
-    if bi == 4 { << pi18n.tr(a.locale, "tip_toolbelt") + " (" + pcore.format_key_chord_display(k.toolbelt, is_mac) + ")" }
-    if bi == 5 { << pi18n.tr(a.locale, "tip_prefs") + " (" + pcore.format_key_chord_display(k.prefs, is_mac) + ")" }
+    if bi == 0 { << pi18n.tr(a.locale, "tip_palette") + " (" + pcore.format_key_chord_display(k.palette, is_mac) + ")" }
+    if bi == 1 { << pi18n.tr(a.locale, "tip_split") + " (" + pcore.format_key_chord_display(k.split_v, is_mac) + ")" }
+    if bi == 2 { << pi18n.tr(a.locale, "tip_search") + " (" + pcore.format_key_chord_display(k.search, is_mac) + ")" }
+    if bi == 3 { << pi18n.tr(a.locale, "tip_toolbelt") + " (" + pcore.format_key_chord_display(k.toolbelt, is_mac) + ")" }
+    if bi == 4 { << pi18n.tr(a.locale, "tip_prefs") + " (" + pcore.format_key_chord_display(k.prefs, is_mac) + ")" }
     << ""
 }
 
@@ -210,7 +209,7 @@ fn (a $&PromptApp) render_tab_strip(raster $&plat.SwRaster, fonts $&prend.FontCo
     pad_base := pcore.sel_i(compact, 48, 56)
     min_w := pcore.sel_i(compact, 88, 96)
     max_w := pcore.sel_i(compact, 176, 212)
-    right_excl := pcore.sel_i(compact, 232, 8)
+    right_excl := pcore.sel_i(compact, 196, 8)
     right_lim := a.width - right_excl
     avail_w := pcore.max_i(96, right_lim - start_x - 34)
 
@@ -401,7 +400,7 @@ pub fn (a $&PromptApp) render(raster $&plat.SwRaster, fonts $&prend.FontContext)
     }
     raster.ensure_size(a.width, a.height)
     a.layout(a.width, a.height, fonts)
-    full := a.needs_full_redraw || a.prefs_open || a.palette_open || a.ctx_menu_open || a.paste_dlg_open || a.snap_menu_open || a.toolbelt_open || a.toast_ticks > 0
+    full := a.needs_full_redraw || a.prefs_open || a.palette_open || a.ctx_menu_open || a.paste_dlg_open || a.toolbelt_open || a.toast_ticks > 0
     ws_alpha := pcore.clamp_i((a.cfg.background_opacity_pct * 255) / 100, 25, 255)
     chrome_alpha := pcore.sel_i(ws_alpha < 255, pcore.clamp_i(ws_alpha + 36, 72, 255), 255)
 
@@ -456,20 +455,20 @@ pub fn (a $&PromptApp) render(raster $&plat.SwRaster, fonts $&prend.FontContext)
                 w2 := fonts.ui_text_width(12.0, &p2)
                 tot_w := w1 + w2
                 tx := pcore.max_i(wc_left + 8, (a.width - tot_w) / 2)
-                nx := fonts.draw_ui_text(raster, tx, ty_w, 12.5, a.theme.fg_rgb, 255, true, &p1, wc_left + 2, 2, a.width - 232, pcore.TITLEBAR_H - 2)
+                nx := fonts.draw_ui_text(raster, tx, ty_w, 12.5, a.theme.fg_rgb, 255, true, &p1, wc_left + 2, 2, a.width - 196, pcore.TITLEBAR_H - 2)
                 ty_p2 := fonts.ui_box_text_y(0, pcore.TITLEBAR_H, 12.0)
-                _ := fonts.draw_ui_text(raster, nx, ty_p2, 12.0, a.theme.muted_rgb, 235, false, &p2, nx, 2, a.width - 232, pcore.TITLEBAR_H - 2)
+                _ := fonts.draw_ui_text(raster, nx, ty_p2, 12.0, a.theme.muted_rgb, 235, false, &p2, nx, 2, a.width - 196, pcore.TITLEBAR_H - 2)
             } else {
                 tw := fonts.ui_text_width(12.5, &win_title)
                 tx := pcore.max_i(wc_left + 8, (a.width - tw) / 2)
-                _ := fonts.draw_ui_text(raster, tx, ty_w, 12.5, a.theme.fg_rgb, 255, true, &win_title, wc_left + 2, 2, a.width - 232, pcore.TITLEBAR_H - 2)
+                _ := fonts.draw_ui_text(raster, tx, ty_w, 12.5, a.theme.fg_rgb, 255, true, &win_title, wc_left + 2, 2, a.width - 196, pcore.TITLEBAR_H - 2)
             }
         }
 
-        btn_icons := [ICON_MAGNET, ICON_BOLT, ICON_SPLIT_V, ICON_SEARCH, ICON_DASHBOARD, ICON_SETTINGS]
+        btn_icons := [ICON_BOLT, ICON_SPLIT_V, ICON_SEARCH, ICON_DASHBOARD, ICON_SETTINGS]
         for bi in 0:TITLEBAR_BTN_COUNT {
             bx := titlebar_button_x(a.width, bi)
-            is_hi := (bi == 0 && (a.snap_menu_open || a.cfg.window_snap != pcore.SNAP_NONE)) || (bi == 1 && a.palette_open) || (bi == 3 && a.search_open) || (bi == 4 && a.toolbelt_open) || (bi == 5 && a.prefs_open)
+            is_hi := (bi == 0 && a.palette_open) || (bi == 2 && a.search_open) || (bi == 3 && a.toolbelt_open) || (bi == 4 && a.prefs_open)
             is_hov := rect_contains(a.hover_x, a.hover_y, bx, 7, 30, 24)
             draw_chrome_icon_btn(raster, fonts, &a.theme, bx, 7, 30, 24, is_hi, is_hov, btn_icons[bi], 14.0)
         }
@@ -555,8 +554,6 @@ pub fn (a $&PromptApp) render(raster $&plat.SwRaster, fonts $&prend.FontContext)
         }
     }
 
-    if a.snap_menu_open { render_snap_popover(raster, fonts, a) }
-    else if a.snap_ui.cache.inner.valid { a.snap_ui.cache.release_buffers() }
     if a.ctx_menu_open { render_context_menu(raster, fonts, a) }
     if a.prefs_open { render_prefs_drawer(raster, fonts, a) }
     else if a.prefs_ui.cache.inner.valid { a.prefs_ui.cache.release_buffers() }
@@ -604,11 +601,6 @@ pub fn (a $&PromptApp) render(raster $&plat.SwRaster, fonts $&prend.FontContext)
                 render_statusbar_quick_pill(raster, fonts, a, 92, sb_y, 82, true, ICON_EXPAND, pi18n.tr(a.locale, "zoomed_on") + " ×")
                 cwd_x = 182
             }
-            if a.cfg.window_snap != pcore.SNAP_NONE {
-                ps_lbl := pcore.snap_mode_name(a.cfg.window_snap)
-                render_statusbar_quick_pill(raster, fonts, a, cwd_x, sb_y, 74, true, ICON_MAGNET, ps_lbl + " ×")
-                cwd_x += 80
-            }
             left_raw := str(p_cols) + " × " + str(p_rows) + "  ·  " + cwd_s
             left_max := pcore.max_i(40, a.width - 328 - cwd_x)
             left_s := fonts.ellipsize_ui_text(10.5, &left_raw, left_max)
@@ -621,7 +613,7 @@ pub fn (a $&PromptApp) render(raster $&plat.SwRaster, fonts $&prend.FontContext)
         }
     }
 
-    if !a.prefs_open && !a.palette_open && !a.ctx_menu_open && !a.paste_dlg_open && !a.snap_menu_open {
+    if !a.prefs_open && !a.palette_open && !a.ctx_menu_open && !a.paste_dlg_open {
         if a.cfg.chrome_style != pcore.CHROME_ZEN {
             $wc_tip_btn := -1
             if a.hover_y >= 0 && a.hover_y < pcore.TITLEBAR_H {

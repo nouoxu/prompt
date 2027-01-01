@@ -1,0 +1,429 @@
+@prompt/shell
+
+pcore #prompt/core
+plat #prompt/platform
+#crypto/sha256
+#encoding/json
+#strings
+
+fn json_render_node(d &json.Doc, n int, pretty bool, depth int) string {
+    if !d.valid_node(n) { << "null" }
+    if d.is_null(n) { << "null" }
+    if d.is_bool(n) { << pcore.sel_s(d.text(n) == "true", "true", "false") }
+    if d.is_number(n) { << d.text(n) }
+    if d.is_string(n) {
+        sv := d.text(n)
+        << json.quote(&sv)
+    }
+    $pad := ""
+    $cpad := ""
+    if pretty {
+        for _ in 0:depth { pad = pad + "  " }
+        cpad = pad + "  "
+    }
+    if d.is_list(n) {
+        cnt := d.count(n)
+        if cnt == 0 { << "[]" }
+        $out := pcore.sel_s(pretty, "[\n", "[")
+        for i in 0:cnt {
+            if i > 0 { out = out + pcore.sel_s(pretty, ",\n", ",") }
+            if pretty { out = out + cpad }
+            out = out + json_render_node(d, d.at(n, i), pretty, depth + 1)
+        }
+        if pretty { out = out + "\n" + pad + "]" }
+        else { out = out + "]" }
+        << out
+    }
+    if d.is_dict(n) {
+        keys := d.dict_keys(n)
+        if keys.len == 0 { << "{}" }
+        $out := pcore.sel_s(pretty, "{\n", "{")
+        for i in 0:keys.len {
+            if i > 0 { out = out + pcore.sel_s(pretty, ",\n", ",") }
+            if pretty { out = out + cpad }
+            k := keys[i]
+            out = out + json.quote(&k) + pcore.sel_s(pretty, ": ", ":")
+            out = out + json_render_node(d, d.get(n, k + ""), pretty, depth + 1)
+        }
+        if pretty { out = out + "\n" + pad + "}" }
+        else { out = out + "}" }
+        << out
+    }
+    << "null"
+}
+
+fn json_eval_path(d &json.Doc, start_nodes &[]int, path &string) []int {
+    $cur := []int{}
+    for i in 0:start_nodes.len { cur.push(start_nodes[i]) }
+    if path.len == 0 || *path == "." { << cur }
+    $i := 0
+    if ((*path)[0] & 255) == 46 { i = 1 }
+    while i < path.len && cur.len > 0 {
+        c := (*path)[i] & 255
+        if c == 46 { i += 1  -> }
+        if c == 91 { // [idx], [], or ["key"]
+            close := pcore.index_of_byte(path, 93, i + 1)
+            if close < 0 { << []int{} }
+            inner := (*path)[i + 1 : close]
+            $next := []int{}
+            if inner.len == 0 {
+                for ci in 0:cur.len {
+                    nd := cur[ci]
+                    if d.is_list(nd) {
+                        cnt := d.count(nd)
+                        for k in 0:cnt { next.push(d.at(nd, k)) }
+                    }
+                }
+            } else if inner.len >= 2 && (inner[0] & 255) == 34 {
+                qkey := inner[1 : inner.len - 1]
+                for ci in 0:cur.len {
+                    nd := cur[ci]
+                    if d.is_dict(nd) && d.has(nd, qkey + "") { next.push(d.get(nd, qkey + "")) }
+                }
+            } else {
+                idx := pcore.parse_int_def(&inner, -1)
+                for ci in 0:cur.len {
+                    nd := cur[ci]
+                    if d.is_list(nd) && idx >= 0 && idx < d.count(nd) { next.push(d.at(nd, idx)) }
+                }
+            }
+            cur = next
+            i = close + 1
+            ->
+        }
+        $end := i
+        while end < path.len {
+            ec := (*path)[end] & 255
+            if ec == 46 || ec == 91 { <- }
+            end += 1
+        }
+        key := (*path)[i:end]
+        $next := []int{}
+        for ci in 0:cur.len {
+            nd := cur[ci]
+            if d.is_dict(nd) && d.has(nd, key + "") { next.push(d.get(nd, key + "")) }
+        }
+        cur = next
+        i = end
+    }
+    << cur
+}
+
+fn exec_json(cwd &string, words &[]string, stdin_s &string, nl &string) StageExecOut {
+    $compact := false
+    $raw_out := false
+    $mode_keys := false
+    $mode_len := false
+    $qpath := "."
+    $file := ""
+    $i := 1
+    while i < words.len {
+        w := words[i]
+        if w == "-c" || w == "compact" { compact = true }
+        else if w == "-p" || w == "pretty" { compact = false }
+        else if w == "-r" { raw_out = true }
+        else if w == "--keys" { mode_keys = true }
+        else if w == "--len" { mode_len = true }
+        else if w == "--get" && i + 1 < words.len { qpath = words[i + 1] + ""  i += 2  -> }
+        else if pcore.starts_with(&w, ".") && qpath == "." { qpath = w }
+        else if file.len == 0 && w != "-" { file = w }
+        i += 1
+    }
+    $src := *stdin_s + ""
+    if file.len > 0 {
+        fp := normalize_dir_path(cwd, &file)
+        err_tag := "__JSON_ERR__"
+        src = plat.try_read(fp, err_tag + "")
+        if src == err_tag {
+            << StageExecOut{stdout_s: "", stderr_s: "json: " + file + ": cannot read file" + *nl, exit_code: 1, should_exit: false}
+        }
+    }
+    trimmed := strings.trim_space(&src)
+    if trimmed.len == 0 {
+        << StageExecOut{stdout_s: "", stderr_s: "json: empty input" + *nl, exit_code: 1, should_exit: false}
+    }
+    d := json.parse(&trimmed)
+    if !d.ok() {
+        << StageExecOut{stdout_s: "", stderr_s: "json: parse error: " + d.error() + *nl, exit_code: 1, should_exit: false}
+    }
+    roots := [d.root()]
+    nodes := json_eval_path(&d, &roots, &qpath)
+    if nodes.len == 0 {
+        << StageExecOut{stdout_s: "", stderr_s: "", exit_code: 1, should_exit: false}
+    }
+    $out := ""
+    for ni in 0:nodes.len {
+        nd := nodes[ni]
+        if mode_keys {
+            if d.is_dict(nd) {
+                ks := d.dict_keys(nd)
+                for ki in 0:ks.len { out = out + ks[ki] + *nl }
+            }
+        } else if mode_len {
+            if d.is_dict(nd) { out = out + str(d.dict_keys(nd).len) + *nl }
+            else if d.is_list(nd) { out = out + str(d.count(nd)) + *nl }
+            else if d.is_string(nd) { out = out + str(d.text(nd).len) + *nl }
+            else { out = out + "0" + *nl }
+        } else if raw_out && d.is_string(nd) {
+            out = out + d.text(nd) + *nl
+        } else {
+            out = out + json_render_node(&d, nd, !compact, 0) + *nl
+        }
+    }
+    << StageExecOut{stdout_s: out, stderr_s: "", exit_code: 0, should_exit: false}
+}
+
+fn translate_date_layout(fmt &string) string {
+    $out := ""
+    $i := 0
+    while i < fmt.len {
+        c := (*fmt)[i] & 255
+        if c == 37 && i + 1 < fmt.len {
+            nc := (*fmt)[i + 1] & 255
+            if nc == 89 { out = out + "2006" }
+            else if nc == 109 { out = out + "01" }
+            else if nc == 100 { out = out + "02" }
+            else if nc == 72 { out = out + "15" }
+            else if nc == 77 { out = out + "04" }
+            else if nc == 83 { out = out + "05" }
+            else if nc == 70 { out = out + "2006-01-02" }
+            else if nc == 84 { out = out + "15:04:05" }
+            else if nc == 90 { out = out + "MST" }
+            else if nc == 115 { out = out + str(shell_now_unix_sec()) }
+            else if nc == 37 { out.push_byte(37) }
+            else { out.push_byte(37)  out.push_byte(nc) }
+            i += 2
+        } else {
+            out.push_byte(c)
+            i += 1
+        }
+    }
+    << out
+}
+
+fn parse_sleep_ms(spec &string) int {
+    t := strings.trim_space(spec)
+    if t.len == 0 { << 0 }
+    $mult := 1000.0
+    $num_s := t + ""
+    if pcore.ends_with(&t, "ms") && t.len > 2 {
+        mult = 1.0
+        num_s = t[0 : t.len - 2]
+    } else if pcore.ends_with(&t, "s") && t.len > 1 {
+        mult = 1000.0
+        num_s = t[0 : t.len - 1]
+    } else if pcore.ends_with(&t, "m") && t.len > 1 {
+        mult = 60000.0
+        num_s = t[0 : t.len - 1]
+    }
+    v := parse_sort_number(&num_s) * mult
+    if v < 0.0 { << 0 }
+    << int(v + 0.5)
+}
+
+fn path_basename_clean(raw &string, suffix &string) string {
+    $p := *raw + ""
+    while p.len > 1 && ((p[p.len - 1] & 255) == 47 || (p[p.len - 1] & 255) == 92) {
+        p = p[0 : p.len - 1]
+    }
+    $last := -1
+    for i in 0:p.len {
+        b := p[i] & 255
+        if b == 47 || b == 92 { last = i }
+    }
+    $base := pcore.sel_s(last >= 0 && last + 1 < p.len, p[last + 1 : p.len], p + "")
+    if suffix.len > 0 && base.len > suffix.len && pcore.ends_with(&base, *suffix + "") {
+        base = base[0 : base.len - suffix.len]
+    }
+    << base
+}
+
+fn path_dirname_clean(raw &string) string {
+    $p := *raw + ""
+    while p.len > 1 && ((p[p.len - 1] & 255) == 47 || (p[p.len - 1] & 255) == 92) {
+        p = p[0 : p.len - 1]
+    }
+    $last := -1
+    for i in 0:p.len {
+        b := p[i] & 255
+        if b == 47 || b == 92 { last = i }
+    }
+    if last < 0 { << "." }
+    if last == 0 { << (*raw)[0:1] }
+    << p[0:last]
+}
+
+
+pub fn (e $&ShellEnv) try_exec_data_builtin(words &[]string, stdin_s &string, nl &string, handled $&bool) StageExecOut {
+    *handled = true
+    cmd := words[0]
+    if cmd == "json" { << exec_json(&e.cwd, words, stdin_s, nl) }
+    if cmd == "sha256" {
+        if words.len < 2 {
+            << StageExecOut{stdout_s: sha256.sum256(*stdin_s + "") + *nl, stderr_s: "", exit_code: 0, should_exit: false}
+        }
+        $out := ""
+        $err_s := ""
+        $ec := 0
+        err_tag := "__SHA_ERR__"
+        for i in 1:words.len {
+            raw := words[i]
+            fp := normalize_dir_path(&e.cwd, &raw)
+            data := plat.try_read(fp, err_tag + "")
+            if data == err_tag {
+                err_s = err_s + "sha256: " + raw + ": cannot read file" + *nl
+                ec = 1
+            } else {
+                out = out + sha256.sum256(data) + "  " + raw + *nl
+            }
+        }
+        << StageExecOut{stdout_s: out, stderr_s: err_s, exit_code: ec, should_exit: false}
+    }
+    if cmd == "date" {
+        $utc := false
+        $fmt := ""
+        for i in 1:words.len {
+            w := words[i]
+            if w == "-u" || w == "--utc" { utc = true }
+            else if pcore.starts_with(&w, "+") { fmt = w[1 : w.len] }
+        }
+        if fmt == "%s" {
+            << StageExecOut{stdout_s: str(shell_now_unix_sec()) + *nl, stderr_s: "", exit_code: 0, should_exit: false}
+        }
+        $layout := "2006-01-02 15:04:05 MST"
+        if fmt.len > 0 { layout = translate_date_layout(&fmt) }
+        << StageExecOut{stdout_s: shell_now_format(utc, &layout) + *nl, stderr_s: "", exit_code: 0, should_exit: false}
+    }
+    if cmd == "sleep" {
+        if words.len < 2 {
+            << StageExecOut{stdout_s: "", stderr_s: "sleep: missing duration" + *nl, exit_code: 2, should_exit: false}
+        }
+        ms := parse_sleep_ms(&words[1])
+        shell_sleep_ms(ms)
+        << StageExecOut{stdout_s: "", stderr_s: "", exit_code: 0, should_exit: false}
+    }
+    if cmd == "basename" {
+        if words.len < 2 {
+            << StageExecOut{stdout_s: "", stderr_s: "basename: missing operand" + *nl, exit_code: 1, should_exit: false}
+        }
+        sfx := pcore.sel_s(words.len >= 3, words[pcore.min_i(2, words.len - 1)] + "", "")
+        << StageExecOut{stdout_s: path_basename_clean(&words[1], &sfx) + *nl, stderr_s: "", exit_code: 0, should_exit: false}
+    }
+    if cmd == "dirname" {
+        if words.len < 2 {
+            << StageExecOut{stdout_s: "", stderr_s: "dirname: missing operand" + *nl, exit_code: 1, should_exit: false}
+        }
+        << StageExecOut{stdout_s: path_dirname_clean(&words[1]) + *nl, stderr_s: "", exit_code: 0, should_exit: false}
+    }
+    if cmd == "realpath" {
+        if words.len < 2 {
+            << StageExecOut{stdout_s: "", stderr_s: "realpath: missing operand" + *nl, exit_code: 1, should_exit: false}
+        }
+        $out := ""
+        for i in 1:words.len {
+            out = out + normalize_dir_path(&e.cwd, &words[i]) + *nl
+        }
+        << StageExecOut{stdout_s: out, stderr_s: "", exit_code: 0, should_exit: false}
+    }
+    if cmd == "tr" { << exec_tr(words, stdin_s, nl) }
+    *handled = false
+    << StageExecOut{stdout_s: "", stderr_s: "", exit_code: 0, should_exit: false}
+}
+
+fn expand_tr_set(raw &string) []int {
+    $out := []int{}
+    $i := 0
+    while i < raw.len {
+        if i + 9 <= raw.len && (*raw)[i : i + 9] == "[:lower:]" {
+            for b in 97:123 { out.push(b) }
+            i += 9  ->
+        }
+        if i + 9 <= raw.len && (*raw)[i : i + 9] == "[:upper:]" {
+            for b in 65:91 { out.push(b) }
+            i += 9  ->
+        }
+        if i + 9 <= raw.len && (*raw)[i : i + 9] == "[:digit:]" {
+            for b in 48:58 { out.push(b) }
+            i += 9  ->
+        }
+        if i + 9 <= raw.len && (*raw)[i : i + 9] == "[:space:]" {
+            out.push(32)  out.push(9)  out.push(10)  out.push(13)
+            i += 9  ->
+        }
+        $c := (*raw)[i] & 255
+        if c == 92 && i + 1 < raw.len {
+            nc := (*raw)[i + 1] & 255
+            if nc == 110 { c = 10 }
+            else if nc == 114 { c = 13 }
+            else if nc == 116 { c = 9 }
+            else { c = nc }
+            i += 2
+        } else {
+            i += 1
+        }
+        if i + 1 < raw.len && ((*raw)[i] & 255) == 45 {
+            $hi := (*raw)[i + 1] & 255
+            $step := 2
+            if hi == 92 && i + 2 < raw.len { hi = (*raw)[i + 2] & 255  step = 3 }
+            $b := c
+            while b <= hi { out.push(b)  b += 1 }
+            i += step
+        } else {
+            out.push(c)
+        }
+    }
+    << out
+}
+
+fn find_byte_in(arr &[]int, b int) int {
+    for i in 0:arr.len {
+        if arr[i] == b { << i }
+    }
+    << -1
+}
+
+fn exec_tr(words &[]string, stdin_s &string, nl &string) StageExecOut {
+    $del := false
+    $sq := false
+    $sets := []string{}
+    for i in 1:words.len {
+        w := words[i]
+        if sets.len == 0 && pcore.starts_with(&w, "-") && w.len > 1 {
+            for k in 1:w.len {
+                ch := w[k] & 255
+                if ch == 100 { del = true }
+                else if ch == 115 { sq = true }
+            }
+        } else {
+            sets.push(w)
+        }
+    }
+    if sets.len == 0 {
+        << StageExecOut{stdout_s: "", stderr_s: "tr: missing operand" + *nl, exit_code: 2, should_exit: false}
+    }
+    s1 := expand_tr_set(&sets[0])
+    $s2 := []int{}
+    if sets.len >= 2 { s2 = expand_tr_set(&sets[1]) }
+    $out := ""
+    $prev := -1
+    for i in 0:stdin_s.len {
+        $b := (*stdin_s)[i] & 255
+        idx := find_byte_in(&s1, b)
+        if del {
+            if idx >= 0 { -> }
+            if sq && b == prev && s2.len > 0 && find_byte_in(&s2, b) >= 0 { -> }
+        } else {
+            if idx >= 0 && s2.len > 0 {
+                ridx := pcore.min_i(idx, s2.len - 1)
+                b = s2[ridx]
+            }
+            if sq && b == prev {
+                in_sq := pcore.sel_i(s2.len > 0, find_byte_in(&s2, b), idx)
+                if in_sq >= 0 { -> }
+            }
+        }
+        out.push_byte(b)
+        prev = b
+    }
+    << StageExecOut{stdout_s: out, stderr_s: "", exit_code: 0, should_exit: false}
+}

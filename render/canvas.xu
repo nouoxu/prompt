@@ -28,6 +28,7 @@ pub struct PaneStyle {
     pub show_border bool
     pub multi_pane bool
     pub show_timestamps bool
+    pub input_area_style int
 }
 
 pub fn pane_style_from_config(cfg &pcore.PromptConfig, multi_pane bool) PaneStyle {
@@ -41,7 +42,8 @@ pub fn pane_style_from_config(cfg &pcore.PromptConfig, multi_pane bool) PaneStyl
         bold_is_bright: cfg.bold_is_bright,
         show_border: multi_pane,
         multi_pane: multi_pane,
-        show_timestamps: cfg.show_timestamps
+        show_timestamps: cfg.show_timestamps,
+        input_area_style: cfg.input_area_style
     }
 }
 
@@ -247,6 +249,21 @@ pub fn render_terminal_pane(
     cols := term.grid.cols
     q_match := pcore.sel_s(vp.search_case, *search_query + "", pcore.to_lower_ascii(search_query))
 
+    $active_in_start := -1
+    $active_in_end := -1
+    if style.input_area_style != pcore.INPUT_AREA_PLAIN && !term.grid.using_alt && term.grid.view_offset == 0 {
+        cur_abs := base_abs + term.grid.cur_row
+        active_in_start = cur_abs
+        active_in_end = cur_abs
+        if term.osc.active_mark_idx >= 0 && term.osc.active_mark_idx < term.osc.marks.len {
+            ami := term.osc.active_mark_idx
+            am := &term.osc.marks[ami]
+            if !am.finished && am.abs_row <= cur_abs && cur_abs - am.abs_row <= 4 {
+                active_in_start = am.abs_row
+            }
+        }
+    }
+
     for vis_r in 0:rows {
         row_y := grid_y0 + vis_r * ch
         if row_y + ch > vp.y + vp.h { <- }
@@ -255,17 +272,58 @@ pub fn render_terminal_pane(
         row := term.grid.row_ref_by_abs(abs_r)
         is_cur_row := vp.focused && !term.grid.using_alt && term.grid.view_offset == 0 && vis_r == term.grid.cur_row
         is_alt_cur := vp.focused && term.grid.using_alt && vis_r == term.grid.cur_row
-        if !force_full && !row.dirty && !is_cur_row && !is_alt_cur && abs_r != search_hit_abs && q_match.len == 0 {
+        is_active_in := style.input_area_style != pcore.INPUT_AREA_PLAIN && !term.grid.using_alt && term.grid.view_offset == 0 && abs_r >= active_in_start && abs_r <= active_in_end
+        if !force_full && !row.dirty && !is_cur_row && !is_alt_cur && !(vp.focused && is_active_in) && abs_r != search_hit_abs && q_match.len == 0 {
             ->
         }
         any_drawn = true
         if vis_r == term.grid.cur_row { cur_row_drawn = true }
         is_hit := abs_r == search_hit_abs
-        row_bg := pcore.sel_i(is_hit, eff_theme.selection_bg, eff_canvas)
-        if !is_hit && bg_alpha < 255 {
-            raster.fill_rect_rgba(vp.x, row_y, vp.w, ch, row_bg, bg_alpha)
+        $row_bg := pcore.sel_i(is_hit, eff_theme.selection_bg, eff_canvas)
+        $card_mode := false
+        if is_active_in && !is_hit {
+            if style.input_area_style == pcore.INPUT_AREA_TINT {
+                row_bg = pcore.blend_rgb(eff_theme.elevated_bg, eff_canvas, pcore.sel_i(eff_theme.is_dark, 185, 155))
+            } else if style.input_area_style == pcore.INPUT_AREA_CARD {
+                card_mode = true
+                row_bg = pcore.blend_rgb(eff_theme.elevated_bg, eff_canvas, pcore.sel_i(eff_theme.is_dark, 220, 190))
+            } else if style.input_area_style == pcore.INPUT_AREA_UNDERLINE {
+                row_bg = pcore.blend_rgb(eff_theme.elevated_bg, eff_canvas, pcore.sel_i(eff_theme.is_dark, 110, 95))
+            }
+        }
+        if card_mode {
+            if bg_alpha < 255 {
+                raster.fill_rect_rgba(vp.x, row_y, vp.w, ch, eff_canvas, bg_alpha)
+                raster.fill_rect_rgba(vp.x + 4, row_y, pcore.max_i(8, vp.w - 8), ch, row_bg, bg_alpha)
+            } else {
+                raster.fill_rect(vp.x, row_y, vp.w, ch, eff_canvas)
+                raster.fill_rect(vp.x + 4, row_y, pcore.max_i(8, vp.w - 8), ch, row_bg)
+            }
+            edge_c := pcore.blend_rgb(eff_theme.accent_rgb, eff_theme.border_rgb, 95)
+            card_w := pcore.max_i(8, vp.w - 8)
+            raster.fill_rect(vp.x + 4, row_y, 1, ch, edge_c)
+            raster.fill_rect(vp.x + 4 + card_w - 1, row_y, 1, ch, edge_c)
+            if abs_r == active_in_start {
+                raster.fill_rect(vp.x + 4, row_y, card_w, 1, edge_c)
+            }
+            if abs_r == active_in_end {
+                raster.fill_rect(vp.x + 4, row_y + ch - 1, card_w, 1, edge_c)
+            }
+            raster.fill_rect(vp.x + 5, row_y, 3, ch, eff_theme.accent_rgb)
         } else {
-            raster.fill_rect(vp.x, row_y, vp.w, ch, row_bg)
+            if !is_hit && bg_alpha < 255 {
+                raster.fill_rect_rgba(vp.x, row_y, vp.w, ch, row_bg, bg_alpha)
+            } else {
+                raster.fill_rect(vp.x, row_y, vp.w, ch, row_bg)
+            }
+            if is_active_in && !is_hit {
+                if style.input_area_style == pcore.INPUT_AREA_TINT {
+                    raster.fill_rect(vp.x + 4, row_y, 3, ch, eff_theme.accent_rgb)
+                } else if style.input_area_style == pcore.INPUT_AREA_UNDERLINE && abs_r == active_in_end {
+                    ul_w := pcore.max_i(8, cx1 - 4 - (vp.x + 6))
+                    raster.fill_rect(vp.x + 6, row_y + ch - 2, ul_w, 2, eff_theme.accent_rgb)
+                }
+            }
         }
 
         // Refined OSC 133 Semantic Prompt Gutter Pill (separated cleanly from prompt glyphs)

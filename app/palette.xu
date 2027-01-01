@@ -16,14 +16,8 @@ pub fn palette_all_actions(cfg &pcore.PromptConfig) []PaletteAction {
     k := &cfg.keys
     $list := [
         PaletteAction{id: "toggle_pin", label: "Toggle Always on Top (Pin Window)", hint: pcore.format_key_chord_display(k.pin, is_mac)},
-        PaletteAction{id: "toggle_magnetic_snap", label: "Toggle Magnetic Screen-Edge Snap (20px)", hint: "ui magnetic-snap"},
-        PaletteAction{id: "snap:top", label: "Snap Window: Top Visor (Quake Drop-Down)", hint: pcore.format_key_chord_display(k.visor, is_mac)},
-        PaletteAction{id: "snap:bottom", label: "Snap Window: Bottom Dock", hint: "Ctrl+Opt+Down"},
-        PaletteAction{id: "snap:left", label: "Snap Window: Left Half", hint: "Ctrl+Opt+Left"},
-        PaletteAction{id: "snap:right", label: "Snap Window: Right Half", hint: "Ctrl+Opt+Right"},
-        PaletteAction{id: "snap:center", label: "Snap Window: Center Floating", hint: "Ctrl+Opt+C"},
-        PaletteAction{id: "snap:maximize", label: "Snap Window: Maximize to Desktop", hint: "Ctrl+Opt+Enter"},
-        PaletteAction{id: "snap:restore", label: "Snap Window: Restore Floating Bounds", hint: "ui snap restore"},
+        PaletteAction{id: "set_global_hotkey", label: "Set Global Summon Hotkey...", hint: "ui hotkey"},
+        PaletteAction{id: "clear_global_hotkey", label: "Clear Global Summon Hotkey", hint: "ui hotkey off"},
         PaletteAction{id: "split_v", label: "Split Pane Vertically (Right)", hint: pcore.format_key_chord_display(k.split_v, is_mac)},
         PaletteAction{id: "split_h", label: "Split Pane Horizontally (Down)", hint: pcore.format_key_chord_display(k.split_h, is_mac)},
         PaletteAction{id: "zoom_pane", label: "Toggle Active Pane Zoom / Maximize", hint: pcore.format_key_chord_display(k.zoom_pane, is_mac)},
@@ -55,6 +49,16 @@ pub fn palette_all_actions(cfg &pcore.PromptConfig) []PaletteAction {
         PaletteAction{id: "open_prefs_colors", label: "Open Settings: Colors & Hex", hint: "Tab 4"},
         PaletteAction{id: "open_prefs_keys", label: "Open Settings: Keybindings", hint: "Tab 5"},
         PaletteAction{id: "open_prefs_updates", label: "Open Settings: Updates", hint: "Tab 6"},
+        PaletteAction{id: "open_prefs_input", label: "Open Settings: Input Area & Prompt", hint: "Tab 7"},
+        PaletteAction{id: "prompt_style:classic", label: "Prompt Style: Classic", hint: "ui prompt-style classic"},
+        PaletteAction{id: "prompt_style:powerline", label: "Prompt Style: Powerline Pills", hint: "ui prompt-style powerline"},
+        PaletteAction{id: "prompt_style:minimal", label: "Prompt Style: Minimal", hint: "ui prompt-style minimal"},
+        PaletteAction{id: "prompt_style:twoline", label: "Prompt Style: Two-Line Box", hint: "ui prompt-style twoline"},
+        PaletteAction{id: "input_style:plain", label: "Input Area Style: Plain", hint: "ui input-style plain"},
+        PaletteAction{id: "input_style:tint", label: "Input Area Style: Soft Tint", hint: "ui input-style tint"},
+        PaletteAction{id: "input_style:card", label: "Input Area Style: Card Box", hint: "ui input-style card"},
+        PaletteAction{id: "input_style:underline", label: "Input Area Style: Accent Underline", hint: "ui input-style underline"},
+        PaletteAction{id: "toggle_history_substring", label: "Toggle Up/Down History Substring Search", hint: "ui history-substring"},
         PaletteAction{id: "check_updates", label: "Check for Updates (SHA-256 Verified)", hint: "update"},
         PaletteAction{id: "install_update", label: "Download & Install Latest Update", hint: "self-update"},
         PaletteAction{id: "rollback_update", label: "Rollback Previous Update Backup", hint: "rollback"},
@@ -153,13 +157,16 @@ pub fn execute_palette_action(a $&PromptApp, act_id &string) {
         if clip.len > 0 { a.request_paste_text(&clip) }
     } else if *act_id == "toggle_pin" {
         a.toggle_always_on_top()
-    } else if *act_id == "toggle_magnetic_snap" {
-        a.cfg.magnetic_snap = !a.cfg.magnetic_snap
+    } else if *act_id == "set_global_hotkey" {
+        a.prefs_open = true
+        a.prefs_tab = 4
+        a.prefs_key_recording = KEY_REC_GLOBAL_HOTKEY
+        a.needs_full_redraw = true
+    } else if *act_id == "clear_global_hotkey" {
+        a.cfg.global_hotkey = pcore.KeyChord{mods: 0, key: 0}
+        a.prefs_key_recording = -1
         a.mark_config_changed()
-    } else if pcore.starts_with(act_id, "snap:") {
-        v := (*act_id)[5 : act_id.len]
-        sm := pcore.parse_snap_mode(&v)
-        if sm >= 0 { a.request_window_snap(sm) }
+        a.show_toast(pi18n.tr(a.locale, "lbl_global_hotkey"), pi18n.tr3(a.locale, "已清除", "解除済み", "Cleared"))
     } else if *act_id == "split_v" { _ := a.split_active_pane(true) }
     else if *act_id == "split_h" { _ := a.split_active_pane(false) }
     else if *act_id == "zoom_pane" { a.toggle_pane_zoom() }
@@ -245,6 +252,26 @@ pub fn execute_palette_action(a $&PromptApp, act_id &string) {
         a.upd.mirror_buf = a.cfg.update_mirror + ""
         a.upd.has_backup = plat.updater_has_rollback_backup(&"")
         a.needs_full_redraw = true
+    } else if *act_id == "open_prefs_input" {
+        a.prefs_open = true
+        a.prefs_tab = 6
+        a.prompt_tmpl_buf = a.cfg.xush_prompt + ""
+        a.needs_full_redraw = true
+    } else if *act_id == "toggle_history_substring" {
+        a.cfg.zle_history_substring = !a.cfg.zle_history_substring
+        a.propagate_config_to_panes()
+        a.mark_config_changed()
+    } else if pcore.starts_with(act_id, "prompt_style:") {
+        v := (*act_id)[13 : act_id.len]
+        a.cfg.prompt_style = pcore.parse_prompt_style(&v)
+        a.cfg.xush_prompt = ""
+        a.prompt_tmpl_buf = ""
+        a.propagate_config_to_panes()
+        a.mark_config_changed()
+    } else if pcore.starts_with(act_id, "input_style:") {
+        v := (*act_id)[12 : act_id.len]
+        a.cfg.input_area_style = pcore.parse_input_area_style(&v)
+        a.mark_config_changed()
     } else if *act_id == "check_updates" {
         a.prefs_open = true
         a.prefs_tab = 5
@@ -428,10 +455,7 @@ pub fn render_toast_banner(raster $&plat.SwRaster, fonts $&prend.FontContext, ap
     tw := pcore.min_i(380, app.width - 32)
     th_h := 54
     tx := app.width - tw - 16
-    $ty := app.chrome_top_height() + pcore.sel_i(app.search_open, 48, 12)
-    if app.snap_menu_open {
-        ty = pcore.max_i(ty, pcore.TITLEBAR_H + 256)
-    }
+    ty := app.chrome_top_height() + pcore.sel_i(app.search_open, 48, 12)
     th := &app.theme
     raster.draw_soft_shadow(tx, ty, tw, th_h, 8)
     raster.fill_round_rect(tx, ty, tw, th_h, 8, th.elevated_bg)

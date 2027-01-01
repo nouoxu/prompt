@@ -66,7 +66,6 @@ pub const ICON_ACTIVITY = 0xEA5D
 pub const ICON_DASHBOARD = 0xEA61
 pub const ICON_PLUS = 0xEA63
 pub const ICON_MINUS = 0xEA64
-pub const ICON_MAGNET = 0xEA71
 
 pub fn draw_ui_or_vec_icon(
     raster $&plat.SwRaster,
@@ -421,13 +420,6 @@ pub fn draw_keycap_badge(
 
 pub fn palette_action_icon(act_id &string) int {
     if *act_id == "toggle_pin" { << ICON_PIN_VEC }
-    if *act_id == "toggle_magnetic_snap" { << ICON_MAGNET }
-    if *act_id == "snap:top" { << ICON_ARROW_UP }
-    if *act_id == "snap:bottom" { << ICON_ARROW_DOWN }
-    if *act_id == "snap:left" { << ICON_ARROW_LEFT }
-    if *act_id == "snap:right" { << ICON_ARROW_RIGHT }
-    if *act_id == "snap:center" || *act_id == "snap:restore" { << ICON_GRID }
-    if *act_id == "snap:maximize" { << ICON_EXPAND }
     if *act_id == "copy_sel" { << ICON_COPY }
     if *act_id == "paste_clip" { << ICON_PASTE }
     if *act_id == "split_v" { << ICON_SPLIT_V }
@@ -456,6 +448,8 @@ pub fn palette_action_icon(act_id &string) int {
     if *act_id == "open_prefs_profiles" { << ICON_LAYERS }
     if *act_id == "open_prefs_colors" { << ICON_PALETTE }
     if *act_id == "open_prefs_keys" { << ICON_KEYBOARD }
+    if *act_id == "set_global_hotkey" { << ICON_BOLT }
+    if *act_id == "clear_global_hotkey" { << ICON_TRASH }
     if *act_id == "open_prefs_updates" || *act_id == "check_updates" { << ICON_REFRESH }
     if *act_id == "install_update" { << ICON_SHIELD_CHECK }
     if *act_id == "rollback_update" { << ICON_UNDO }

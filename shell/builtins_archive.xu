@@ -1,0 +1,409 @@
+@prompt/shell
+
+pcore #prompt/core
+plat #prompt/platform
+#archive/tar
+#archive/zip
+#compress/gzip
+#strings
+
+fn is_safe_archive_entry(name &string) bool {
+    if name.len == 0 { << false }
+    b0 := (*name)[0] & 255
+    if b0 == 47 || b0 == 92 { << false }
+    if has_win_drive_prefix(name) { << false }
+    $st := 0
+    while st <= name.len {
+        $en := st
+        while en < name.len && !is_path_sep_byte((*name)[en] & 255) { en += 1 }
+        seg := (*name)[st:en]
+        if seg == ".." { << false }
+        st = en + 1
+    }
+    << true
+}
+
+fn collect_archive_files(abs_path &string, rel_path &string, out_abs $&[]string, out_rel $&[]string, depth int) {
+    if depth > 24 { << }
+    if !shell_fs_is_dir(abs_path) {
+        out_abs.push(*abs_path + "")
+        out_rel.push(*rel_path + "")
+        <<
+    }
+    items := shell_fs_list_dir(abs_path)
+    for i in 0:items.len {
+        nm := items[i].name + ""
+        if nm == "." || nm == ".." { -> }
+        ca := join_dir_child(abs_path, &nm)
+        cr := pcore.sel_s(rel_path.len > 0, *rel_path + "/" + nm, nm + "")
+        collect_archive_files(&ca, &cr, out_abs, out_rel, depth + 1)
+    }
+}
+
+fn try_zip_write(zw $&zip.Writer, name &string, body &string) bool {
+    _ := zw.write_file_deflate(name, body) >>> (err) {
+        _ := err
+        << false
+    }
+    << true
+}
+
+fn try_zip_close(zw $&zip.Writer) {
+    _ := zw.close() >>> (err) {
+        _ := err
+        <<
+    }
+}
+
+fn try_zip_next(zr $&zip.Reader, eof $&bool, err_m $&string) zip.File {
+    f := zr.next() >>> (err) {
+        em := err.msg()
+        if em == "EOF" { *eof = true }
+        else { *err_m = em }
+        << zip.File{name: "", method: 0, crc32: 0, compressed_size: 0, uncompressed_size: 0, body: "", mode: 0, modified_sec: 0, comment: "", is_zip64: false}
+    }
+    << f
+}
+
+fn try_tar_write(tw $&tar.Writer, name &string, body &string) bool {
+    _ := tw.write_file(name, body, 420) >>> (err) {
+        _ := err
+        << false
+    }
+    << true
+}
+
+fn try_tar_close(tw $&tar.Writer) {
+    _ := tw.close() >>> (err) {
+        _ := err
+        <<
+    }
+}
+
+fn try_tar_next(tr $&tar.Reader, done $&bool, err_m $&string) tar.File {
+    f := tr.next() >>> (err) {
+        em := err.msg()
+        if em == "EOF" || em.len == 0 { *done = true }
+        else { *err_m = em }
+        << tar.File{name: "", size: 0, mode: 0, typeflag: 0, linkname: "", uname: "", gname: "", mtime: 0, body: "", uid: 0, gid: 0, mtime_nsec: 0, devmajor: 0, devminor: 0, format: 0, pax_records: []tar.PaxRecord{}}
+    }
+    << f
+}
+
+fn try_gzip_compress(src &string, ok $&bool) string {
+    out := gzip.compress(src) >>> (err) {
+        _ := err
+        *ok = false
+        << ""
+    }
+    *ok = true
+    << out
+}
+
+fn try_gzip_decompress(src &string, ok $&bool) string {
+    out := gzip.decompress(src) >>> (err) {
+        _ := err
+        *ok = false
+        << ""
+    }
+    *ok = true
+    << out
+}
+
+fn exec_pack(cwd &string, words &[]string, nl &string) StageExecOut {
+    if words.len < 3 {
+        << StageExecOut{stdout_s: "", stderr_s: "pack: usage: pack <out.(zip|tar|tar.gz|tgz|gz)> <files...>" + *nl, exit_code: 2, should_exit: false}
+    }
+    out_raw := words[1]
+    out_low := pcore.to_lower_ascii(&out_raw)
+    out_fp := normalize_dir_path(cwd, &out_raw)
+    $abs_list := []string{}
+    $rel_list := []string{}
+    for i in 2:words.len {
+        src_raw := words[i]
+        src_fp := normalize_dir_path(cwd, &src_raw)
+        if !shell_fs_exists(&src_fp) {
+            << StageExecOut{stdout_s: "", stderr_s: "pack: not found: " + src_raw + *nl, exit_code: 1, should_exit: false}
+        }
+        base := path_basename_clean(&src_raw, &"")
+        collect_archive_files(&src_fp, &base, $&abs_list, $&rel_list, 0)
+    }
+    err_tag := "__PACK_ERR__"
+    if pcore.ends_with(&out_low, ".zip") {
+        $zw := zip.new_writer()
+        for i in 0:abs_list.len {
+            body := plat.try_read(abs_list[i], err_tag + "")
+            if body == err_tag {
+                << StageExecOut{stdout_s: "", stderr_s: "pack: cannot read " + abs_list[i] + *nl, exit_code: 1, should_exit: false}
+            }
+            if !try_zip_write($&zw, &rel_list[i], &body) {
+                << StageExecOut{stdout_s: "", stderr_s: "pack: zip write failed: " + rel_list[i] + *nl, exit_code: 1, should_exit: false}
+            }
+        }
+        try_zip_close($&zw)
+        data := zw.bytes()
+        if !shell_fs_write(&out_fp, &data, false) {
+            << StageExecOut{stdout_s: "", stderr_s: "pack: failed to write " + out_raw + *nl, exit_code: 1, should_exit: false}
+        }
+        << StageExecOut{stdout_s: "Packed " + str(abs_list.len) + " file(s) -> " + out_raw + *nl, stderr_s: "", exit_code: 0, should_exit: false}
+    }
+    if pcore.ends_with(&out_low, ".tar.gz") || pcore.ends_with(&out_low, ".tgz") || pcore.ends_with(&out_low, ".tar") {
+        $tw := tar.new_writer()
+        for i in 0:abs_list.len {
+            body := plat.try_read(abs_list[i], err_tag + "")
+            if body == err_tag {
+                << StageExecOut{stdout_s: "", stderr_s: "pack: cannot read " + abs_list[i] + *nl, exit_code: 1, should_exit: false}
+            }
+            if !try_tar_write($&tw, &rel_list[i], &body) {
+                << StageExecOut{stdout_s: "", stderr_s: "pack: tar write failed: " + rel_list[i] + *nl, exit_code: 1, should_exit: false}
+            }
+        }
+        try_tar_close($&tw)
+        $raw_tar := tw.bytes()
+        if pcore.ends_with(&out_low, ".gz") || pcore.ends_with(&out_low, ".tgz") {
+            $gok := false
+            raw_tar = try_gzip_compress(&raw_tar, $&gok)
+            if !gok {
+                << StageExecOut{stdout_s: "", stderr_s: "pack: gzip failed" + *nl, exit_code: 1, should_exit: false}
+            }
+        }
+        if !shell_fs_write(&out_fp, &raw_tar, false) {
+            << StageExecOut{stdout_s: "", stderr_s: "pack: failed to write " + out_raw + *nl, exit_code: 1, should_exit: false}
+        }
+        << StageExecOut{stdout_s: "Packed " + str(abs_list.len) + " file(s) -> " + out_raw + *nl, stderr_s: "", exit_code: 0, should_exit: false}
+    }
+    if pcore.ends_with(&out_low, ".gz") {
+        if abs_list.len != 1 {
+            << StageExecOut{stdout_s: "", stderr_s: "pack: .gz supports a single file (use .tar.gz for multiple)" + *nl, exit_code: 2, should_exit: false}
+        }
+        body := plat.try_read(abs_list[0], err_tag + "")
+        if body == err_tag {
+            << StageExecOut{stdout_s: "", stderr_s: "pack: cannot read " + abs_list[0] + *nl, exit_code: 1, should_exit: false}
+        }
+        $gok := false
+        gz := try_gzip_compress(&body, $&gok)
+        if !gok || gz.len == 0 || !shell_fs_write(&out_fp, &gz, false) {
+            << StageExecOut{stdout_s: "", stderr_s: "pack: gzip write failed" + *nl, exit_code: 1, should_exit: false}
+        }
+        << StageExecOut{stdout_s: "Packed -> " + out_raw + *nl, stderr_s: "", exit_code: 0, should_exit: false}
+    }
+    << StageExecOut{stdout_s: "", stderr_s: "pack: unsupported format: " + out_raw + *nl, exit_code: 2, should_exit: false}
+}
+
+fn write_unpacked_entry(dest_root &string, entry_name &string, body &string, is_dir bool) bool {
+    norm_nm := strings.replace_all(entry_name, "\\", "/")
+    full := normalize_dir_path(dest_root, &norm_nm)
+    if is_dir { << shell_fs_mkdir(&full, true) }
+    parent := path_dirname_clean(&full)
+    if parent.len > 0 && parent != "." { _ := shell_fs_mkdir(&parent, true) }
+    << shell_fs_write(&full, body, false)
+}
+
+fn exec_unpack(cwd &string, words &[]string, nl &string) StageExecOut {
+    $dest_raw := "."
+    $list_only := false
+    $archive_raw := ""
+    $i := 1
+    while i < words.len {
+        w := words[i]
+        if w == "-d" && i + 1 < words.len { dest_raw = words[i + 1]  i += 2  -> }
+        else if w == "-l" || w == "--list" { list_only = true }
+        else if archive_raw.len == 0 { archive_raw = w }
+        i += 1
+    }
+    if archive_raw.len == 0 {
+        << StageExecOut{stdout_s: "", stderr_s: "unpack: usage: unpack [-d dir] [-l|--list] <archive>" + *nl, exit_code: 2, should_exit: false}
+    }
+    arch_fp := normalize_dir_path(cwd, &archive_raw)
+    err_tag := "__UNPACK_ERR__"
+    raw := plat.try_read(arch_fp, err_tag + "")
+    if raw == err_tag {
+        << StageExecOut{stdout_s: "", stderr_s: "unpack: cannot read " + archive_raw + *nl, exit_code: 1, should_exit: false}
+    }
+    dest_fp := normalize_dir_path(cwd, &dest_raw)
+    if !list_only { _ := shell_fs_mkdir(&dest_fp, true) }
+    low := pcore.to_lower_ascii(&archive_raw)
+    $out := ""
+    $count := 0
+
+    if pcore.ends_with(&low, ".zip") {
+        $zr := zip.new_reader(&raw)
+        while true {
+            $eof := false
+            $err_m := ""
+            f := try_zip_next($&zr, $&eof, $&err_m)
+            if eof { <- }
+            if err_m.len > 0 {
+                << StageExecOut{stdout_s: out, stderr_s: "unpack: zip error: " + err_m + *nl, exit_code: 1, should_exit: false}
+            }
+            if !is_safe_archive_entry(&f.name) {
+                << StageExecOut{stdout_s: out, stderr_s: "unpack: blocked unsafe path: " + f.name + *nl, exit_code: 1, should_exit: false}
+            }
+            if list_only { out = out + f.name + *nl }
+            else if !write_unpacked_entry(&dest_fp, &f.name, &f.body, f.is_dir()) {
+                << StageExecOut{stdout_s: out, stderr_s: "unpack: failed to extract " + f.name + *nl, exit_code: 1, should_exit: false}
+            }
+            count += 1
+        }
+        if list_only { << StageExecOut{stdout_s: out, stderr_s: "", exit_code: 0, should_exit: false} }
+        << StageExecOut{stdout_s: "Unpacked " + str(count) + " entry(ies) -> " + dest_raw + *nl, stderr_s: "", exit_code: 0, should_exit: false}
+    }
+
+    if pcore.ends_with(&low, ".tar.gz") || pcore.ends_with(&low, ".tgz") || pcore.ends_with(&low, ".tar") {
+        $tar_data := raw + ""
+        if pcore.ends_with(&low, ".gz") || pcore.ends_with(&low, ".tgz") {
+            $gok := false
+            tar_data = try_gzip_decompress(&raw, $&gok)
+            if !gok {
+                << StageExecOut{stdout_s: "", stderr_s: "unpack: gzip decompress failed" + *nl, exit_code: 1, should_exit: false}
+            }
+        }
+        $tr := tar.new_reader(&tar_data)
+        while true {
+            $done := false
+            $err_m := ""
+            f := try_tar_next($&tr, $&done, $&err_m)
+            if done { <- }
+            if err_m.len > 0 {
+                << StageExecOut{stdout_s: out, stderr_s: "unpack: tar error: " + err_m + *nl, exit_code: 1, should_exit: false}
+            }
+            if !is_safe_archive_entry(&f.name) {
+                << StageExecOut{stdout_s: out, stderr_s: "unpack: blocked unsafe path: " + f.name + *nl, exit_code: 1, should_exit: false}
+            }
+            if list_only { out = out + f.name + *nl }
+            else if !write_unpacked_entry(&dest_fp, &f.name, &f.body, f.typeflag == tar.TYPE_DIR) {
+                << StageExecOut{stdout_s: out, stderr_s: "unpack: failed to extract " + f.name + *nl, exit_code: 1, should_exit: false}
+            }
+            count += 1
+        }
+        if list_only { << StageExecOut{stdout_s: out, stderr_s: "", exit_code: 0, should_exit: false} }
+        << StageExecOut{stdout_s: "Unpacked " + str(count) + " entry(ies) -> " + dest_raw + *nl, stderr_s: "", exit_code: 0, should_exit: false}
+    }
+
+    if pcore.ends_with(&low, ".gz") {
+        $gok := false
+        plain := try_gzip_decompress(&raw, $&gok)
+        if !gok {
+            << StageExecOut{stdout_s: "", stderr_s: "unpack: gzip decompress failed" + *nl, exit_code: 1, should_exit: false}
+        }
+        base := path_basename_clean(&archive_raw, &".gz")
+        if list_only { << StageExecOut{stdout_s: base + *nl, stderr_s: "", exit_code: 0, should_exit: false} }
+        if !write_unpacked_entry(&dest_fp, &base, &plain, false) {
+            << StageExecOut{stdout_s: "", stderr_s: "unpack: failed to write " + base + *nl, exit_code: 1, should_exit: false}
+        }
+        << StageExecOut{stdout_s: "Unpacked -> " + base + *nl, stderr_s: "", exit_code: 0, should_exit: false}
+    }
+    << StageExecOut{stdout_s: "", stderr_s: "unpack: unsupported format: " + archive_raw + *nl, exit_code: 2, should_exit: false}
+}
+
+fn split_xargs_items(src &string, nul_delim bool) []string {
+    $out := []string{}
+    if nul_delim {
+        $st := 0
+        for i in 0:src.len {
+            if ((*src)[i] & 255) == 0 {
+                if i > st { out.push((*src)[st:i]) }
+                st = i + 1
+            }
+        }
+        if st < src.len { out.push((*src)[st : src.len]) }
+        << out
+    }
+    lines := split_lines_preserve(src)
+    for i in 0:lines.len {
+        if lines[i].len > 0 { out.push(lines[i]) }
+    }
+    << out
+}
+
+fn exec_xargs(e $&ShellEnv, words &[]string, stdin_s &string, nl &string) StageExecOut {
+    $nul_delim := false
+    $max_n := 0
+    $repl := ""
+    $no_empty := false
+    $cmd_start := 1
+    while cmd_start < words.len {
+        w := words[cmd_start]
+        if w == "-0" { nul_delim = true  cmd_start += 1 }
+        else if w == "-r" || w == "--no-run-if-empty" { no_empty = true  cmd_start += 1 }
+        else if w == "-n" && cmd_start + 1 < words.len {
+            ni := cmd_start + 1
+            max_n = pcore.max_i(1, pcore.parse_int_def(&words[ni], 1))
+            cmd_start += 2
+        } else if w == "-I" && cmd_start + 1 < words.len {
+            repl = words[cmd_start + 1] + ""
+            cmd_start += 2
+        } else if w == "--" {
+            cmd_start += 1
+            <-
+        } else {
+            <-
+        }
+    }
+    items := split_xargs_items(stdin_s, nul_delim)
+    if items.len == 0 && (no_empty || repl.len > 0 || cmd_start < words.len) {
+        << StageExecOut{stdout_s: "", stderr_s: "", exit_code: 0, should_exit: false}
+    }
+    $tmpl := []string{}
+    if cmd_start >= words.len {
+        tmpl.push("echo")
+    } else {
+        for i in cmd_start:words.len { tmpl.push(words[i] + "") }
+    }
+    crlf := *nl == "\r\n"
+    $out := ""
+    $err_s := ""
+    $ec := 0
+    empty_in := ""
+
+    if repl.len > 0 {
+        for ii in 0:items.len {
+            $call_w := []string{}
+            $call_q := []bool{}
+            for ti in 0:tmpl.len {
+                call_w.push(strings.replace_all(&tmpl[ti], repl + "", items[ii] + ""))
+                call_q.push(true)
+            }
+            sc := SimpleCmd{assign_keys: []string{}, assign_vals: []string{}, words: call_w, word_quoted: call_q, redirs: []RedirSpec{}}
+            sr := e.exec_simple_stage(&sc, &empty_in, crlf)
+            out = out + sr.stdout_s
+            err_s = err_s + sr.stderr_s
+            if sr.exit_code != 0 { ec = sr.exit_code }
+        }
+        << StageExecOut{stdout_s: out, stderr_s: err_s, exit_code: ec, should_exit: false}
+    }
+
+    batch := pcore.sel_i(max_n > 0, max_n, pcore.max_i(1, items.len))
+    $idx := 0
+    while idx < items.len {
+        $call_w := []string{}
+        $call_q := []bool{}
+        for ti in 0:tmpl.len {
+            call_w.push(tmpl[ti] + "")
+            call_q.push(true)
+        }
+        end := pcore.min_i(items.len, idx + batch)
+        for ii in idx:end {
+            call_w.push(items[ii] + "")
+            call_q.push(true)
+        }
+        sc := SimpleCmd{assign_keys: []string{}, assign_vals: []string{}, words: call_w, word_quoted: call_q, redirs: []RedirSpec{}}
+        sr := e.exec_simple_stage(&sc, &empty_in, crlf)
+        out = out + sr.stdout_s
+        err_s = err_s + sr.stderr_s
+        if sr.exit_code != 0 { ec = sr.exit_code }
+        idx = end
+    }
+    << StageExecOut{stdout_s: out, stderr_s: err_s, exit_code: ec, should_exit: false}
+}
+
+
+pub fn (e $&ShellEnv) try_exec_archive_builtin(words &[]string, stdin_s &string, nl &string, handled $&bool) StageExecOut {
+    *handled = true
+    cmd := words[0]
+    if cmd == "pack" { << exec_pack(&e.cwd, words, nl) }
+    if cmd == "unpack" { << exec_unpack(&e.cwd, words, nl) }
+    if cmd == "xargs" { << exec_xargs(e, words, stdin_s, nl) }
+    *handled = false
+    << StageExecOut{stdout_s: "", stderr_s: "", exit_code: 0, should_exit: false}
+}

@@ -1,0 +1,241 @@
+@prompt/shell
+
+pcore #prompt/core
+#strings
+
+fn find_if_branch_kw(s &string, from_idx int, kw1 string, kw2 string, kw3 string) int {
+    $i := from_idx
+    $quote := 0
+    $depth := 0
+    while i < s.len {
+        c := (*s)[i] & 255
+        if quote != 0 {
+            if c == quote { quote = 0 }
+            i += 1  ->
+        }
+        if c == 34 || c == 39 { quote = c  i += 1  -> }
+        prev_ok := i == 0 || ((*s)[i - 1] & 255) == 32 || ((*s)[i - 1] & 255) == 9 || ((*s)[i - 1] & 255) == 59 || ((*s)[i - 1] & 255) == 10
+        if prev_ok {
+            if match_kw_at(s, i, "if") { depth += 1  i += 2  -> }
+            if match_kw_at(s, i, "fi") {
+                if depth == 0 && (kw1 == "fi" || kw2 == "fi" || kw3 == "fi") { << i }
+                if depth > 0 { depth -= 1 }
+                i += 2  ->
+            }
+            if depth == 0 {
+                if kw1.len > 0 && match_kw_at(s, i, kw1) { << i }
+                if kw2.len > 0 && match_kw_at(s, i, kw2) { << i }
+                if kw3.len > 0 && match_kw_at(s, i, kw3) { << i }
+            }
+        }
+        i += 1
+    }
+    << -1
+}
+
+fn find_kw_clause(s &string, kw string, from_idx int) int {
+    $i := from_idx
+    $quote := 0
+    $depth := 0
+    while i + kw.len <= s.len {
+        c := (*s)[i] & 255
+        if quote != 0 {
+            if c == quote { quote = 0 }
+            i += 1
+            ->
+        }
+        if c == 34 || c == 39 {
+            quote = c
+            i += 1
+            ->
+        }
+        prev_ok := i == 0 || ((*s)[i - 1] & 255) == 32 || ((*s)[i - 1] & 255) == 9 || ((*s)[i - 1] & 255) == 59 || ((*s)[i - 1] & 255) == 10
+        if prev_ok {
+            if (kw == "done" || kw == "do") && (match_kw_at(s, i, "for") || match_kw_at(s, i, "while")) {
+                depth += 1
+                i += 3
+                ->
+            }
+            if kw == "done" && match_kw_at(s, i, "done") {
+                if depth == 0 { << i }
+                depth -= 1
+                i += 4
+                ->
+            }
+            if depth == 0 && match_kw_at(s, i, kw) { << i }
+        }
+        i += 1
+    }
+    << -1
+}
+
+fn strip_leading_sep(s &string) string {
+    $t := strings.trim_space(s)
+    while pcore.starts_with(&t, ";") {
+        sub := t[1:t.len]
+        t = strings.trim_space(&sub)
+    }
+    while pcore.ends_with(&t, ";") {
+        sub := t[0 : t.len - 1]
+        t = strings.trim_space(&sub)
+    }
+    << t
+}
+
+fn split_pipe_for_while(stmt &string, lhs_out $&string, rhs_out $&string) bool {
+    $quote := 0
+    $i := 0
+    while i < stmt.len {
+        c := (*stmt)[i] & 255
+        if quote != 0 {
+            if c == quote { quote = 0 }
+            i += 1  ->
+        }
+        if c == 34 || c == 39 { quote = c  i += 1  -> }
+        if c == 124 && !(i + 1 < stmt.len && ((*stmt)[i + 1] & 255) == 124) && !(i > 0 && ((*stmt)[i - 1] & 255) == 124) {
+            rhs_raw := (*stmt)[i + 1 : stmt.len]
+            rhs_t := strings.trim_space(&rhs_raw)
+            if pcore.starts_with(&rhs_t, "while ") {
+                lhs_raw := (*stmt)[0:i]
+                *lhs_out = strings.trim_space(&lhs_raw)
+                *rhs_out = rhs_t
+                << true
+            }
+        }
+        i += 1
+    }
+    << false
+}
+
+fn (e $&ShellEnv) try_eval_control_flow(stmt &string, crlf bool, handled $&bool) ShellResult {
+    *handled = false
+    if pcore.starts_with(stmt, "if ") && (pcore.ends_with(stmt, " fi") || pcore.ends_with(stmt, ";fi") || pcore.ends_with(stmt, "\nfi")) {
+        fi_pos := find_if_branch_kw(stmt, 3, "fi", "", "")
+        if fi_pos > 3 {
+            *handled = true
+            $out := ""
+            $cond_start := 3
+            saved_ee := e.opt_errexit
+            while cond_start < fi_pos {
+                then_pos := find_if_branch_kw(stmt, cond_start, "then", "", "")
+                if then_pos <= cond_start || then_pos >= fi_pos { <- }
+                cond_raw := (*stmt)[cond_start:then_pos]
+                cond_s := strip_leading_sep(&cond_raw)
+                e.opt_errexit = false
+                cond_res := e.eval_line(&cond_s, crlf)
+                e.opt_errexit = saved_ee
+                out = out + cond_res.output
+                if cond_res.should_exit {
+                    << ShellResult{output: out, exit_code: cond_res.exit_code, should_exit: true}
+                }
+                next_br := find_if_branch_kw(stmt, then_pos + 4, "elif", "else", "fi")
+                end_body := pcore.sel_i(next_br > then_pos, next_br, fi_pos)
+                if cond_res.exit_code == 0 {
+                    body_raw := (*stmt)[then_pos + 4 : end_body]
+                    body_s := strip_leading_sep(&body_raw)
+                    bres := e.eval_line(&body_s, crlf)
+                    << ShellResult{output: out + bres.output, exit_code: bres.exit_code, should_exit: bres.should_exit}
+                }
+                if next_br < 0 || next_br >= fi_pos {
+                    e.last_exit = 0
+                    << ShellResult{output: out, exit_code: 0, should_exit: false}
+                }
+                if next_br + 4 <= stmt.len && (*stmt)[next_br : next_br + 4] == "elif" {
+                    cond_start = next_br + 4
+                    ->
+                }
+                if next_br + 4 <= stmt.len && (*stmt)[next_br : next_br + 4] == "else" {
+                    ebody_raw := (*stmt)[next_br + 4 : fi_pos]
+                    ebody_s := strip_leading_sep(&ebody_raw)
+                    eres := e.eval_line(&ebody_s, crlf)
+                    << ShellResult{output: out + eres.output, exit_code: eres.exit_code, should_exit: eres.should_exit}
+                }
+                <-
+            }
+            e.last_exit = 0
+            << ShellResult{output: out, exit_code: 0, should_exit: false}
+        }
+    }
+    if pcore.starts_with(stmt, "while ") && (pcore.ends_with(stmt, " done") || pcore.ends_with(stmt, ";done") || pcore.ends_with(stmt, "\ndone")) {
+        do_pos := find_kw_clause(stmt, "do", 6)
+        done_pos := find_kw_clause(stmt, "done", 6)
+        if do_pos > 6 && done_pos > do_pos {
+            *handled = true
+            cond_raw := (*stmt)[6:do_pos]
+            cond_s := strip_leading_sep(&cond_raw)
+            body_raw := (*stmt)[do_pos + 2 : done_pos]
+            body_s := strip_leading_sep(&body_raw)
+            $acc_out := ""
+            $last_ec := 0
+            $iters := 0
+            saved_ee := e.opt_errexit
+            while iters < 10000 {
+                iters += 1
+                e.opt_errexit = false
+                cres := e.eval_line(&cond_s, crlf)
+                e.opt_errexit = saved_ee
+                acc_out = acc_out + cres.output
+                if cres.should_exit {
+                    << ShellResult{output: acc_out, exit_code: cres.exit_code, should_exit: true}
+                }
+                if cres.exit_code != 0 { <- }
+                e.loop_ctrl = 0
+                bres := e.eval_line(&body_s, crlf)
+                acc_out = acc_out + bres.output
+                last_ec = bres.exit_code
+                if bres.should_exit {
+                    << ShellResult{output: acc_out, exit_code: last_ec, should_exit: true}
+                }
+                if e.loop_ctrl == 1 { e.loop_ctrl = 0  <- }
+                if e.loop_ctrl == 2 { e.loop_ctrl = 0  -> }
+            }
+            e.last_exit = last_ec
+            << ShellResult{output: acc_out, exit_code: last_ec, should_exit: false}
+        }
+    }
+    if pcore.starts_with(stmt, "for ") && (pcore.ends_with(stmt, " done") || pcore.ends_with(stmt, ";done") || pcore.ends_with(stmt, "\ndone")) {
+        in_pos := find_kw_clause(stmt, "in", 4)
+        do_pos := find_kw_clause(stmt, "do", 4)
+        done_pos := find_kw_clause(stmt, "done", 4)
+        if in_pos > 4 && do_pos > in_pos && done_pos > do_pos {
+            vraw := (*stmt)[4:in_pos]
+            vname := strings.trim_space(&vraw)
+            if is_valid_ident(&vname) {
+                *handled = true
+                items_raw := (*stmt)[in_pos + 2 : do_pos]
+                items_clean := strip_leading_sep(&items_raw)
+                itoks := tokenize_and_expand(e, &items_clean)
+                $vals := []string{}
+                for ti in 0:itoks.len {
+                    if itoks[ti].kind == TOK_WORD {
+                        if itoks[ti].quoted {
+                            vals.push(itoks[ti].text + "")
+                        } else {
+                            g := expand_glob_word(&e.cwd, &itoks[ti].text)
+                            for gi in 0:g.len { vals.push(g[gi]) }
+                        }
+                    }
+                }
+                body_raw := (*stmt)[do_pos + 2 : done_pos]
+                body_s := strip_leading_sep(&body_raw)
+                $acc_out := ""
+                $last_ec := 0
+                for vi in 0:vals.len {
+                    e.set_var(&vname, &vals[vi])
+                    e.loop_ctrl = 0
+                    bres := e.eval_line(&body_s, crlf)
+                    acc_out = acc_out + bres.output
+                    last_ec = bres.exit_code
+                    if bres.should_exit {
+                        << ShellResult{output: acc_out, exit_code: last_ec, should_exit: true}
+                    }
+                    if e.loop_ctrl == 1 { e.loop_ctrl = 0  <- }
+                    if e.loop_ctrl == 2 { e.loop_ctrl = 0  -> }
+                }
+                e.last_exit = last_ec
+                << ShellResult{output: acc_out, exit_code: last_ec, should_exit: false}
+            }
+        }
+    }
+    << ShellResult{output: "", exit_code: 0, should_exit: false}
+}

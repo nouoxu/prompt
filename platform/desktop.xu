@@ -28,12 +28,15 @@ pub struct HostDesktopWindow {
     pub option_as_meta bool
     pub allow_alt_chords bool
     pub always_on_top bool
-    pub magnetic_snap bool
-    pub is_snapped bool
-    pub drag_snap_pending bool
-    pub saved_float_rect pcore.WindowRect
-    pub pre_drag_rect pcore.WindowRect
+    pub hk_mods int
+    pub hk_key int
+    pub hk_suspended bool
+    pub hk_status int
     pub gpu HostGpuPresenter
+}
+
+pub fn platform_now_ms() i64 {
+    << time.instant().nanoseconds() / i64(1000000)
 }
 
 pub fn platform_sleep_ms(ms int) {
@@ -151,11 +154,10 @@ pub fn host_desktop_window_empty() HostDesktopWindow {
         option_as_meta: true,
         allow_alt_chords: false,
         always_on_top: false,
-        magnetic_snap: true,
-        is_snapped: false,
-        drag_snap_pending: false,
-        saved_float_rect: pcore.WindowRect{x: 0, y: 0, w: 0, h: 0},
-        pre_drag_rect: pcore.WindowRect{x: 0, y: 0, w: 0, h: 0},
+        hk_mods: 0,
+        hk_key: 0,
+        hk_suspended: false,
+        hk_status: pcore.GLOBAL_HOTKEY_OFF,
         gpu: host_gpu_presenter_empty()
     }
 }
@@ -191,15 +193,6 @@ pub fn host_desktop_resize(h $&HostDesktopWindow, w int, h_px int) {
 
 pub fn host_desktop_begin_window_drag(h $&HostDesktopWindow) {
     if h.active {
-        $cur_win := pcore.WindowRect{x: 0, y: 0, w: 0, h: 0}
-        $vis := pcore.WindowRect{x: 0, y: 0, w: 0, h: 0}
-        $mx := 0
-        $my := 0
-        $bu := false
-        if host_native_query_geometry($&cur_win, $&vis, $&mx, $&my, $&bu) {
-            h.pre_drag_rect = cur_win
-            h.drag_snap_pending = true
-        }
         if h.wins.len > 0 {
             _ := h.wins[0].begin_drag() >>> (err) {
                 _ := err
@@ -413,6 +406,10 @@ pub fn host_desktop_set_cursor(h $&HostDesktopWindow, shape int) {
 }
 
 pub fn host_desktop_close(h $&HostDesktopWindow) {
+    host_native_unregister_global_hotkey()
+    h.hk_mods = 0
+    h.hk_key = 0
+    h.hk_status = pcore.GLOBAL_HOTKEY_OFF
     h.active = false
     host_gpu_close($&h.gpu)
     if h.wins.len > 0 {
@@ -696,7 +693,9 @@ pub fn host_desktop_poll_events(h $&HostDesktopWindow, req_exit $&bool) string {
     if lw <= 0 { lw = cur_w }
     if lh <= 0 { lh = cur_h }
     $out := ""
-    hd_poll_post_drag_snap(h, $&out)
+    if host_native_poll_global_hotkey() {
+        hd_push_ev($&out, 12, 0, 0, 0)
+    }
     if st.focused != h.last_focused {
         h.last_focused = st.focused
         if !st.focused { h.last_key_mods = 0 }

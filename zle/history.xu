@@ -1,0 +1,306 @@
+@prompt/zle
+
+pcore #prompt/core
+plat #prompt/platform
+psh #prompt/shell
+#os
+#strings
+
+fn trim_history_slice(v &[]string, limit int) []string {
+    cap := pcore.clamp_i(limit, 50, 50000)
+    if v.len <= cap {
+        $same := []string{}
+        same.reserve(v.len)
+        for i in 0:v.len { same.push(v[i] + "") }
+        << same
+    }
+    start := v.len - cap
+    $next := []string{}
+    next.reserve(cap)
+    for i in start:v.len {
+        next.push(v[i] + "")
+    }
+    << next
+}
+
+fn default_history_file_path(env &psh.ShellEnv) string {
+    if !plat.platform_is_hosted() { << "" }
+    hf := strings.trim_space(&env.get_var(&"HISTFILE"))
+    if hf.len > 0 { << hf }
+    dir := plat.platform_data_dir()
+    if dir.len == 0 { << "" }
+    << dir + "/xush_history"
+}
+
+fn load_persistent_history(path &string, limit int) []string {
+    $out := []string{}
+    if path.len == 0 { << out }
+    raw := plat.try_read(*path + "", "")
+    if raw.len == 0 { << out }
+    $pos := 0
+    while pos < raw.len {
+        $nl := pcore.index_of_byte(&raw, 10, pos)
+        if nl < 0 { nl = raw.len }
+        line_raw := raw[pos:nl]
+        pos = nl + 1
+        t := strings.trim_space(&line_raw)
+        if t.len > 0 {
+            if out.len == 0 || out[out.len - 1] != t {
+                out.push(t)
+            }
+        }
+    }
+    cap := pcore.clamp_i(limit, 50, 50000)
+    if out.len > cap {
+        out = out[out.len - cap : out.len]
+    }
+    << out
+}
+
+fn save_persistent_history(path &string, hist &[]string, limit int) {
+    if path.len == 0 || !plat.platform_is_hosted() { << }
+    dir := plat.platform_data_dir()
+    _ := plat.platform_ensure_dir(dir)
+    cap := pcore.clamp_i(limit, 50, 50000)
+    $start := 0
+    if hist.len > cap { start = hist.len - cap }
+    $text := ""
+    for i in start:hist.len {
+        text = text + hist[i] + "\n"
+    }
+    _ := plat.atomic_write_file(*path + "", text)
+}
+
+fn is_ascii_digit(b int) bool {
+    << b >= 48 && b <= 57
+}
+
+// Parses a zsh extended history line (`: <ts>:<dur>;<cmd>`) or plain bash history line.
+// Skips empty lines and incomplete multi-line continuations ending with `\`.
+pub fn parse_external_history_line(raw &string) string {
+    $t := strings.trim_space(raw)
+    if t.len == 0 { << "" }
+    if t.len >= 5 && (t[0] & 255) == 58 && (t[1] & 255) == 32 {
+        $i := 2
+        $d1 := 0
+        while i < t.len && is_ascii_digit(t[i] & 255) {
+            d1 += 1
+            i += 1
+        }
+        if d1 > 0 && i < t.len && (t[i] & 255) == 58 {
+            i += 1
+            $d2 := 0
+            while i < t.len && is_ascii_digit(t[i] & 255) {
+                d2 += 1
+                i += 1
+            }
+            if d2 > 0 && i < t.len && (t[i] & 255) == 59 {
+                tail := t[i + 1 : t.len]
+                t = strings.trim_space(&tail)
+            }
+        }
+    }
+    if t.len == 0 || t.len > 512 { << "" }
+    if (t[t.len - 1] & 255) == 92 { << "" }
+    << t
+}
+
+fn hist_slice_contains(v &[]string, item &string) bool {
+    for i in 0:v.len {
+        if v[i] == *item { << true }
+    }
+    << false
+}
+
+fn append_external_history_file(path &string, dst_rev $&[]string, cap int) {
+    if path.len == 0 || dst_rev.len >= cap { << }
+    raw := plat.try_read(*path + "", "")
+    if raw.len == 0 { << }
+    max_tail := 262144
+    $start := 0
+    if raw.len > max_tail {
+        start = raw.len - max_tail
+        nl0 := pcore.index_of_byte(&raw, 10, start)
+        if nl0 >= 0 && nl0 + 1 < raw.len {
+            start = nl0 + 1
+        }
+    }
+    $end := raw.len
+    while end > start && dst_rev.len < cap {
+        $prev_nl := -1
+        $k := end - 1
+        while k >= start {
+            if (raw[k] & 255) == 10 {
+                prev_nl = k
+                <-
+            }
+            k -= 1
+        }
+        $line_s := ""
+        if prev_nl >= 0 {
+            line_s = raw[prev_nl + 1 : end]
+            end = prev_nl
+        } else {
+            line_s = raw[start:end]
+            end = start
+        }
+        parsed := parse_external_history_line(&line_s)
+        if parsed.len > 0 && !hist_slice_contains(dst_rev, &parsed) {
+            dst_rev.push(parsed)
+        }
+    }
+}
+
+pub fn load_external_shell_history(limit int) []string {
+    $out := []string{}
+    if !plat.platform_is_hosted() { << out }
+    if os.getenv("XUSH_NO_IMPORT_HIST") == "1" { << out }
+    home := plat.platform_home_dir()
+    if home.len == 0 { << out }
+    cap := pcore.clamp_i(limit, 50, 50000)
+    $rev := []string{}
+    zsh_p := home + "/.zsh_history"
+    bash_p := home + "/.bash_history"
+    append_external_history_file(&zsh_p, $&rev, cap)
+    if rev.len < cap {
+        append_external_history_file(&bash_p, $&rev, cap)
+    }
+    out.reserve(rev.len)
+    $idx := rev.len - 1
+    while idx >= 0 {
+        out.push(rev[idx] + "")
+        idx -= 1
+    }
+    << out
+}
+
+// Merges external history (older) with native xush_history (newer), deduplicating so the newest position wins.
+pub fn merge_history_lists(external &[]string, native &[]string, limit int) []string {
+    cap := pcore.clamp_i(limit, 50, 50000)
+    $rev := []string{}
+    $i := native.len - 1
+    while i >= 0 && rev.len < cap {
+        item := native[i] + ""
+        if item.len > 0 && !hist_slice_contains(&rev, &item) {
+            rev.push(item)
+        }
+        i -= 1
+    }
+    $j := external.len - 1
+    while j >= 0 && rev.len < cap {
+        item := external[j] + ""
+        if item.len > 0 && !hist_slice_contains(&rev, &item) {
+            rev.push(item)
+        }
+        j -= 1
+    }
+    $out := []string{}
+    out.reserve(rev.len)
+    $k := rev.len - 1
+    while k >= 0 {
+        out.push(rev[k] + "")
+        k -= 1
+    }
+    << out
+}
+
+// Builds deduplicated newest-first match list:
+//   - empty query: all distinct entries newest-first (capped at 200)
+//   - non-empty query: Pass 1 = case-insensitive prefix matches, Pass 2 = case-insensitive substring matches
+pub fn build_history_matches(history &[]string, query &string, substring_mode bool) []string {
+    $matches := []string{}
+    if history.len == 0 { << matches }
+    max_m := 200
+    if query.len == 0 {
+        $idx := history.len - 1
+        while idx >= 0 && matches.len < max_m {
+            cand := history[idx]
+            if cand.len > 0 && !hist_slice_contains(&matches, &cand) {
+                matches.push(cand + "")
+            }
+            idx -= 1
+        }
+        << matches
+    }
+    q_low := pcore.to_lower_ascii(query)
+    // Pass 1: prefix matches (newest-first)
+    $idx := history.len - 1
+    while idx >= 0 && matches.len < max_m {
+        cand := history[idx]
+        if cand.len > 0 && cand != *query {
+            c_low := pcore.to_lower_ascii(&cand)
+            if pcore.starts_with(&c_low, q_low + "") && !hist_slice_contains(&matches, &cand) {
+                matches.push(cand + "")
+            }
+        }
+        idx -= 1
+    }
+    // Pass 2: substring matches (newest-first)
+    if substring_mode {
+        $idx2 := history.len - 1
+        while idx2 >= 0 && matches.len < max_m {
+            cand := history[idx2]
+            if cand.len > 0 && cand != *query {
+                c_low := pcore.to_lower_ascii(&cand)
+                if pcore.index_of(&c_low, q_low + "", 0) >= 0 && !hist_slice_contains(&matches, &cand) {
+                    matches.push(cand + "")
+                }
+            }
+            idx2 -= 1
+        }
+    }
+    << matches
+}
+
+pub fn (z $&ZleSession) reset_history_browse() {
+    z.hist_browsing = false
+    z.hist_prefix = ""
+    z.hist_matches = []string{}
+    z.hist_idx = z.history.len
+}
+
+pub fn (z $&ZleSession) history_prev() string {
+    if z.history.len == 0 { << "" }
+    if !z.hist_browsing {
+        $query := ""
+        if z.cursor > 0 {
+            query = (&z.line)[0 : pcore.clamp_i(z.cursor, 0, z.line.len)]
+        } else if z.line.len > 0 {
+            query = z.line + ""
+        }
+        matches := build_history_matches(&z.history, &query, z.effective_history_substring())
+        if matches.len == 0 { << "" }
+        z.hist_browsing = true
+        z.hist_prefix = query
+        z.hist_origin_line = z.line + ""
+        z.hist_origin_cursor = z.cursor
+        z.hist_matches = matches
+        z.hist_idx = 0
+        z.line = z.hist_matches[0] + ""
+        z.cursor = z.line.len
+        << z.redraw_input(false)
+    }
+    if z.hist_idx + 1 < z.hist_matches.len {
+        z.hist_idx += 1
+        z.line = z.hist_matches[z.hist_idx] + ""
+        z.cursor = z.line.len
+        << z.redraw_input(false)
+    }
+    << ""
+}
+
+pub fn (z $&ZleSession) history_next() string {
+    if !z.hist_browsing { << "" }
+    if z.hist_idx > 0 {
+        z.hist_idx -= 1
+        z.line = z.hist_matches[z.hist_idx] + ""
+        z.cursor = z.line.len
+        << z.redraw_input(false)
+    }
+    orig := z.hist_origin_line + ""
+    orig_cur := pcore.clamp_i(z.hist_origin_cursor, 0, orig.len)
+    z.reset_history_browse()
+    z.line = orig
+    z.cursor = orig_cur
+    << z.redraw_input(true)
+}

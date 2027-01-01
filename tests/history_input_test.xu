@@ -1,0 +1,228 @@
+@main
+
+pcore #prompt/core
+plat #prompt/platform
+psh #prompt/shell
+pcomp #prompt/comp
+pzle #prompt/zle
+prend #prompt/render
+papp #prompt/app
+#os
+
+fn byte_s(b int) string {
+    $s := ""
+    s.push_byte(b)
+    << s
+}
+
+struct TestSuite {
+    passed int
+    failed int
+}
+
+fn (s $&TestSuite) check(cond bool, msg string) {
+    if cond {
+        s.passed += 1
+    } else {
+        s.failed += 1
+        println("  [FAIL] " + msg)
+    }
+}
+
+fn test_history_substring_and_prompt_styles(s $&TestSuite) {
+    $z := pzle.zle_new("/tmp")
+    z.history_path = ""
+    z.history = [
+        "echo run_mihomo_early",
+        "ls -lh",
+        "sudo ./bin/lucktls-client --web -c config/mihomo.example.yaml",
+        "mihomo-cli status",
+        "ls",
+        "ls"
+    ]
+    z.hist_idx = z.history.len
+    e := pcore.esc()
+    ctrl_u := byte_s(21)
+    ctrl_p := byte_s(16)
+    ctrl_n := byte_s(14)
+
+    // Substring search (case-insensitive) + prefix-first ordering + highlight SGR
+    _ := z.feed_input(&(ctrl_u + "MIHOMO"))
+    out1 := z.feed_input(&(e + "[A"))
+    s.check(z.line == "mihomo-cli status", "Up ranked prefix match 'mihomo-cli status' ahead of substring matches")
+    s.check(pcore.index_of(&out1, "48;2;225;29;72m", 0) >= 0, "Up highlighted matched query inside recalled command")
+
+    _ := z.feed_input(&(e + "[A"))
+    s.check(z.line == "sudo ./bin/lucktls-client --web -c config/mihomo.example.yaml", "Second Up moved to newest substring match")
+    _ := z.feed_input(&ctrl_p)
+    s.check(z.line == "echo run_mihomo_early", "Ctrl+P stepped to older substring match")
+    _ := z.feed_input(&ctrl_n)
+    s.check(z.line == "sudo ./bin/lucktls-client --web -c config/mihomo.example.yaml", "Ctrl+N stepped forward to newer match")
+    _ := z.feed_input(&(e + "[B"))
+    s.check(z.line == "mihomo-cli status", "Down moved back to prefix match")
+    _ := z.feed_input(&(e + "[B"))
+    s.check(!z.hist_browsing && z.line == "MIHOMO" && z.cursor == 6, "Down past newest match restored original line and cursor")
+
+    // Skip duplicate exact self-match ("ls" skips "ls" and recalls "ls -lh")
+    _ := z.feed_input(&(ctrl_u + "ls"))
+    _ := z.feed_input(&(e + "[A"))
+    s.check(z.line == "ls -lh", "Up skipped duplicate exact self-match 'ls' and recalled 'ls -lh'")
+
+    // Zero-match Up must not enter browsing mode
+    _ := z.feed_input(&(ctrl_u + "zz_no_such_cmd_99"))
+    _ := z.feed_input(&(e + "[A"))
+    s.check(!z.hist_browsing && z.line == "zz_no_such_cmd_99", "zero-match Up left hist_browsing false and preserved input")
+
+    // Editing resets browsing mode
+    _ := z.feed_input(&(ctrl_u + "mihomo"))
+    _ := z.feed_input(&(e + "[A"))
+    _ := z.feed_input(&byte_s(23)) // Ctrl+W
+    s.check(!z.hist_browsing, "Ctrl+W reset hist_browsing")
+
+    // zsh extended history parser skips incomplete trailing backslash
+    s.check(pzle.parse_external_history_line(&": 1700000000:0;git status") == "git status", "parse_external_history_line decoded zsh extended history")
+    s.check(pzle.parse_external_history_line(&"echo line \\") == "", "parse_external_history_line skipped trailing backslash line")
+
+    // Prompt style presets + custom symbol + \d duration + \G badge
+    z.env.last_exit = 0
+    z.env.last_cmd_ms = 142
+    z.env.prompt_symbol = "➜"
+    z.env.prompt_show_duration = true
+    z.env.prompt_style = pcore.PROMPT_STYLE_POWERLINE
+    p_pl := z.env.format_prompt(false)
+    s.check(pcore.index_of(&p_pl, "", 0) >= 0 && pcore.index_of(&p_pl, "142ms", 0) >= 0 && pcore.index_of(&p_pl, "➜", 0) >= 0, "powerline prompt rendered segment glyph, duration, and custom symbol")
+
+    z.env.prompt_style = pcore.PROMPT_STYLE_MINIMAL
+    p_min := z.env.format_prompt(false)
+    s.check(pcore.index_of(&p_min, "142ms", 0) >= 0 && pcore.index_of(&p_min, "➜", 0) >= 0, "minimal prompt rendered duration and custom symbol")
+
+    z.env.prompt_style = pcore.PROMPT_STYLE_TWOLINE
+    p_two := z.env.format_prompt(false)
+    s.check(pcore.index_of(&p_two, "╭─", 0) >= 0 && pcore.index_of(&p_two, "╰─", 0) >= 0, "twoline prompt rendered connected box-drawing lines")
+
+    _ := z.env.eval_line(&"PROMPT='\\d \\$ '", false)
+    p_tpl := z.env.format_prompt(false)
+    s.check(p_tpl == "142ms ➜ ", "custom prompt template expanded \\d and custom \\$")
+
+    // Input area style visual rendering difference (plain vs card) + Settings Tab 6 render
+    $cfg := pcore.config_default()
+    cfg.input_area_style = pcore.INPUT_AREA_PLAIN
+    $fonts := prend.font_context_new(14, false)
+    $app := papp.app_new(1024, 640, cfg, "/tmp")
+    $raster := plat.sw_raster_new(1024, 640)
+    app.needs_full_redraw = true
+    app.render($&raster, $&fonts)
+    h_plain := raster.pixel_sample_hash()
+
+    app.cfg.input_area_style = pcore.INPUT_AREA_CARD
+    app.needs_full_redraw = true
+    app.render($&raster, $&fonts)
+    h_card := raster.pixel_sample_hash()
+    s.check(h_plain != h_card, "input_area_style='card' visually differs from 'plain'")
+
+    app.prefs_open = true
+    app.prefs_tab = 6
+    app.needs_full_redraw = true
+    app.render($&raster, $&fonts)
+    s.check(app.prefs_ui.inp_ui.grp_tab6 > 0 && app.prefs_ui.inp_ui.seg_prompt_style > 0 && app.prefs_ui.inp_ui.seg_input_style > 0, "Settings Tab 6 (Input Area & Prompt) built and rendered cleanly")
+    app.prefs_open = false
+
+    // Completion enum checks for new ui subcommands
+    $c_env := psh.shell_env_new("/tmp")
+    c_ps := pcomp.complete_line(&c_env, &"ui prompt-style pow", 19)
+    c_is := pcomp.complete_line(&c_env, &"ui input-style ca", 17)
+    s.check(c_ps.common_suffix == "erline " && c_is.common_suffix == "rd ", "tab completion resolved ui prompt-style and ui input-style enums")
+}
+
+fn test_global_summon_hotkey(s $&TestSuite) {
+    empty_hk := pcore.KeyChord{mods: 0, key: 0}
+    hk_opt := pcore.parse_optional_key_chord(&"opt+space", empty_hk)
+    hk_grv := pcore.parse_optional_key_chord(&"ctrl+grave", empty_hk)
+    hk_f12 := pcore.parse_optional_key_chord(&"f12", empty_hk)
+    hk_off := pcore.parse_optional_key_chord(&"off", hk_opt)
+    hk_bad := pcore.parse_optional_key_chord(&"a", empty_hk)
+    hk_bad_sp := pcore.parse_optional_key_chord(&"space", empty_hk)
+    s.check(pcore.is_valid_global_hotkey(hk_opt) && hk_opt.mods == pcore.MOD_ALT && hk_opt.key == 32, "parsed opt+space global hotkey")
+    s.check(pcore.is_valid_global_hotkey(hk_grv) && hk_grv.mods == pcore.MOD_CTRL && hk_grv.key == 96, "parsed ctrl+grave global hotkey")
+    s.check(pcore.is_valid_global_hotkey(hk_f12) && hk_f12.key == pcore.KEY_F12, "parsed bare F12 global hotkey")
+    s.check(hk_off.key == 0 && hk_bad.key == 0 && hk_bad_sp.key == 0, "rejected bare letter/space and cleared on 'off'")
+
+    $cfg := pcore.config_default()
+    cfg.global_hotkey = hk_opt
+    ser := pcore.serialize_config_xun(&cfg)
+    parsed := pcore.parse_config_xun(&ser)
+    s.check(pcore.index_of(&ser, "global_hotkey = \"alt+space\"", 0) >= 0 && pcore.chord_eq(parsed.global_hotkey, hk_opt), "config.xun round-trip preserved global_hotkey")
+
+    // Settings Tab 4 global hotkey recorder UI & Palette actions & ui hotkey command
+    $def_cfg := pcore.config_default()
+    def_cfg.shell_name = "xush"
+    $app := papp.app_new(1120, 720, def_cfg, "/tmp")
+    $fonts := prend.font_context_new(14, false)
+    $raster := plat.sw_raster_new(1120, 720)
+    app.prefs_open = true
+    app.prefs_tab = 4
+    app.render($&raster, $&fonts)
+    $prx := 0
+    $pry := 0
+    $prw := 0
+    $prh := 0
+    papp.prefs_panel_bounds(app.width, app.height, $&prx, $&pry, $&prw, $&prh)
+    _ := app.handle_pointer_down(prx + 500, pry + 119)
+    s.check(app.prefs_key_recording == papp.KEY_REC_GLOBAL_HOTKEY, "Tab 4 Global Hotkey button entered recording mode")
+    _ := app.handle_key_down(97, 0) // bare 'a' rejected
+    s.check(app.prefs_key_recording == papp.KEY_REC_GLOBAL_HOTKEY && app.cfg.global_hotkey.key == 0, "bare key rejected during global hotkey recording")
+    _ := app.handle_key_down(32, pcore.MOD_ALT) // Opt+Space accepted
+    s.check(app.prefs_key_recording == -1 && pcore.chord_eq(app.cfg.global_hotkey, hk_opt), "Tab 4 recorded Opt+Space as global summon hotkey")
+    app.render($&raster, $&fonts)
+    _ := app.handle_pointer_down(prx + 670, pry + 119) // Clear button
+    s.check(app.cfg.global_hotkey.key == 0, "Tab 4 Clear button removed global hotkey")
+    app.prefs_open = false
+
+    p_set := "set_global_hotkey"
+    p_clr := "clear_global_hotkey"
+    papp.execute_palette_action($&app, &p_set)
+    s.check(app.prefs_open && app.prefs_tab == 4 && app.prefs_key_recording == papp.KEY_REC_GLOBAL_HOTKEY, "palette set_global_hotkey opened Tab 4 in recording mode")
+    app.prefs_open = false
+    app.prefs_key_recording = -1
+
+    pi := app.active_pane_index()
+    _ := app.panes[pi].run_command_line("ui hotkey ctrl+grave")
+    _ := app.tick()
+    s.check(pcore.chord_eq(app.cfg.global_hotkey, hk_grv), "ui hotkey ctrl+grave updated global_hotkey")
+    papp.execute_palette_action($&app, &p_clr)
+    s.check(app.cfg.global_hotkey.key == 0, "palette clear_global_hotkey cleared global_hotkey")
+    for ci in 0:app.panes.len { app.panes[ci].close_session() }
+
+    $c_env := psh.shell_env_new("/tmp")
+    c_hk := pcomp.complete_line(&c_env, &"ui hotkey op", 12)
+    s.check(c_hk.candidates.len == 1 && c_hk.candidates[0] == "opt+space", "comp completed ui hotkey op -> opt+space")
+
+    if xu_target_os() == plat.PLAT_MACOS {
+        st := plat.host_native_register_global_hotkey(pcore.MOD_CTRL | pcore.MOD_ALT | pcore.MOD_SHIFT, pcore.KEY_F12)
+        s.check(st == pcore.GLOBAL_HOTKEY_ACTIVE, "macOS Carbon RegisterEventHotKey activated Ctrl+Opt+Shift+F12")
+        plat.host_native_unregister_global_hotkey()
+    }
+}
+
+fn main() {
+    iso_dir := plat.platform_temp_dir() + "/prompt_hist_test_" + str(os.getpid())
+    _ := os.setenv("PROMPT_CONFIG_DIR", iso_dir + "") >>> (err) {
+        _ := err
+        <<
+    }
+    _ := os.setenv("XUSH_NO_IMPORT_HIST", "1") >>> (err) {
+        _ := err
+        <<
+    }
+    $suite := TestSuite{passed: 0, failed: 0}
+    test_history_substring_and_prompt_styles($&suite)
+    test_global_summon_hotkey($&suite)
+    _ := os.remove_all(iso_dir) >>> (err) {
+        _ := err
+        <<
+    }
+    println("PASS: history_input_test.xu completed (" + str(suite.passed) + " passed, " + str(suite.failed) + " failed)")
+    if suite.failed > 0 {
+        <<< 1
+    }
+}

@@ -1,6 +1,7 @@
 @main
 
 pcore #prompt/core
+pi18n #prompt/i18n
 plat #prompt/platform
 prend #prompt/render
 papp #prompt/app
@@ -32,8 +33,7 @@ fn print_help() {
     println("  prompt --locale <zh-CN|en-US|ja-JP>   Override UI locale")
     println("  prompt --window-size <WxH>            Override initial window dimensions (e.g. 1280x800)")
     println("  prompt --pin | --always-on-top        Keep window pinned above other windows")
-    println("  prompt --visor                        Snap window to top drop-down visor")
-    println("  prompt --snap <mode>                  Snap window (top|bottom|left|right|tl|tr|bl|br|center|maximize)")
+    println("  prompt --hotkey <chord|off>           System-wide summon hotkey (e.g. opt+space, ctrl+grave)")
     println("  prompt --prefs                        Open with Appearance & Behavior settings drawer visible")
     println("  prompt --updates                      Open directly on the Updates settings tab")
     println("  prompt --palette                      Open with Command Palette (Cmd+Shift+P) visible")
@@ -148,15 +148,49 @@ fn run_headless_or_smoke(
     << 0
 }
 
+fn sanitize_xuos_ipc_clip(s &string) string {
+    $out := ""
+    lim := pcore.clamp_i(s.len, 0, 48)
+    for i in 0:lim {
+        ch := (*s)[i] & 255
+        if ch == 59 || ch == 10 || ch == 13 { out.push_byte(32) }
+        else { out.push_byte(ch) }
+    }
+    << out
+}
+
+fn send_xuos_prompt_reply(app &papp.PromptApp) {
+    $reply := "theme=" + pcore.sel_s(app.theme.is_dark, "dark", "light") + ";cwd=" + app.active_cwd()
+    if app.panes.len > 0 {
+        kreqs := app.panes[0].zle.env.xuos_kill_reqs + ""
+        if kreqs.len > 0 && reply.len + 6 + kreqs.len <= 128 {
+            reply = reply + ";kill=" + kreqs
+        }
+        raw_clip := app.panes[0].zle.env.xuos_clip + ""
+        if raw_clip.len > 0 {
+            sc := sanitize_xuos_ipc_clip(&raw_clip)
+            if sc.len > 0 && reply.len + 6 + sc.len <= 128 {
+                reply = reply + ";clip=" + sc
+            }
+        }
+    }
+    if reply.len > 128 { reply = reply[0:128] }
+    _ := plat.bootstrap_native_send(&reply)
+}
+
 fn run_xuos_native() int {
     $fw := pcore.DEF_WIN_W
     $fh := pcore.DEF_WIN_H
     _ := plat.fb_native_query_size($&fw, $&fh)
     plat.set_fb_size(fw, fh)
+    cur_loc := plat.locale_native_get()
     mode_s := plat.sys_native_telemetry(6)
     is_smoke := pcore.index_of(&mode_s, "smoke", 0) >= 0
 
     $cfg := plat.platform_load_config()
+    $init_cwd := "/tmp"
+    $wins_mask := ""
+    $ipc_clip := ""
     $boot_ipc_ok := false
     for _ in 0:4 {
         $tag := u64(0)
@@ -167,17 +201,34 @@ fn run_xuos_native() int {
         } else if tag == u64(0x58415050) {
             parts := strings.split(&msg, ";")
             for kv in parts {
-                if pcore.starts_with(&kv, "theme=light") { cfg.theme_name = "paper-light" }
-                else if pcore.starts_with(&kv, "theme=dark") { cfg.theme_name = "obsidian-dark" }
+                eq := pcore.index_of_byte(&kv, 61, 0)
+                if eq > 0 && eq + 1 < kv.len {
+                    k := kv[0:eq]
+                    v := kv[eq + 1 : kv.len]
+                    if k == "theme" {
+                        if v == "light" { cfg.theme_name = "paper-light" }
+                        else if v == "dark" { cfg.theme_name = "obsidian-dark" }
+                    } else if k == "cwd" && v.len > 0 {
+                        init_cwd = v + ""
+                    } else if k == "wins" && v.len >= 6 {
+                        wins_mask = v[0:6]
+                    } else if k == "clip" && v.len > 0 {
+                        ipc_clip = v + ""
+                    }
+                }
             }
         }
     }
 
     $fonts := prend.font_context_new_with_family(cfg.font_family + "", cfg.font_size, !is_smoke)
-    $app := papp.app_new(fw, fh, cfg, "/tmp")
+    $app := papp.app_new(fw, fh, cfg, init_cwd)
+    if app.panes.len > 0 {
+        app.panes[0].zle.env.xuos_wins_mask = wins_mask
+        app.panes[0].zle.env.xuos_clip = ipc_clip
+    }
     $raster := plat.sw_raster_new(fw, fh)
     if raster.fb_va == u64(0) {
-        println("[PROMPT] XUOS framebuffer map failed")
+        println("[XUPROMPT] failed to map zero-copy framebuffer")
         << 1
     }
 
@@ -185,17 +236,57 @@ fn run_xuos_native() int {
     raster.present_rows_native(0, fh)
     if is_smoke {
         h1 := raster.pixel_sample_hash()
-        app.set_theme_by_name("paper-light")
+        app.set_theme_by_name(pcore.sel_s(app.theme.is_dark, "paper-light", "obsidian-dark"))
         app.render($&raster, $&fonts)
         raster.present_rows_native(0, fh)
         h2 := raster.pixel_sample_hash()
-        ipc_s := pcore.sel_i(boot_ipc_ok, 1, 0)
-        println("[XUPROMPT] ABI=xuos nipc=" + str(ipc_s) + " h1=" + str(h1) + " h2=" + str(h2) + " OK")
-        reply := "theme=" + pcore.sel_s(app.theme.is_dark, "dark", "light") + ";cwd=" + app.active_cwd()
-        _ := plat.bootstrap_native_send(&reply)
-        << pcore.sel_i(h1 != 0 && h1 != h2, 0, 2)
+
+        zcfb_ok := raster.fb_va != u64(0) && plat.try_read("/dev/fb0", "__RETIRED__") == "__RETIRED__"
+        $inp_probe := [32]u8{}
+        $ninp_ok := false
+        unsafe {
+            if plat.input_native_poll((($&inp_probe[0]) as *raw u8) as u64, 32) >= 0 &&
+               plat.try_read("/dev/input", "__RETIRED__") == "__RETIRED__" {
+                ninp_ok = true
+            }
+        }
+        zh := "zh-CN"
+        nloc_ok := cur_loc == "en-US" && !plat.locale_native_set(&zh) &&
+                   pi18n.tr(pi18n.LOCALE_ZH, "app_title") == "令台 Prompt" &&
+                   pi18n.tr(pi18n.LOCALE_JA, "tab_input") == "入力欄"
+        npwr_ok := !plat.sys_native_power_ctrl(0)
+        $tcp_out := ""
+        tcp_w := "GET /"
+        nnet_ok := !plat.net_native_tcp_close() &&
+                   plat.net_native_tcp_read(16, $&tcp_out) == -4 &&
+                   plat.net_native_tcp_write(&tcp_w) == -4 &&
+                   plat.net_native_tcp_handle() == -4 &&
+                   plat.try_read("/dev/tcp", "__RETIRED__") == "__RETIRED__"
+        t0 := plat.sys_native_telemetry(0)
+        $df_ok := false
+        if app.panes.len > 0 {
+            df_res := app.panes[0].zle.env.eval_line(&"df -h", false)
+            df_ok = df_res.exit_code == 0 && pcore.index_of(&df_res.output, "XUFS", 0) >= 0
+        }
+        ntel_ok := pcore.index_of(&t0, "abi=xuos", 0) >= 0 && pcore.index_of(&mode_s, "smoke", 0) >= 0 && df_ok
+        nipc_ok := boot_ipc_ok
+
+        println("[XUPROMPT] ABI=xuos zcfb=" + str(pcore.sel_i(zcfb_ok, 1, 0)) +
+                " ninp=" + str(pcore.sel_i(ninp_ok, 1, 0)) +
+                " nloc=" + str(pcore.sel_i(nloc_ok, 1, 0)) +
+                " npwr=" + str(pcore.sel_i(npwr_ok, 1, 0)) +
+                " nnet=" + str(pcore.sel_i(nnet_ok, 1, 0)) +
+                " ntel=" + str(pcore.sel_i(ntel_ok, 1, 0)) +
+                " nipc=" + str(pcore.sel_i(nipc_ok, 1, 0)) +
+                " h1=" + str(h1) + " h2=" + str(h2) + " OK")
+        if h1 <= 0 || h1 == h2 || !zcfb_ok || !ninp_ok || !nloc_ok || !npwr_ok || !nnet_ok || !ntel_ok || !nipc_ok {
+            << 3
+        }
+        send_xuos_prompt_reply(&app)
+        << 0
     }
 
+    _ := plat.fb_native_set_cursor(0)
     $ibuf := [256]u8{}
     while !app.request_exit {
         $got := 0
@@ -224,6 +315,14 @@ fn run_xuos_native() int {
                 btn := pcore.max_i(1, ev & 7)
                 mods := (ev >> 16) & 0xFF
                 if app.handle_pointer_up(ex, ey, btn, mods, cw, ch) { dirty = true }
+            } else if ek == 4 {
+                if app.handle_wheel(ex, ey, 3, 0, cw, ch) { dirty = true }
+            } else if ek == 5 {
+                if app.handle_wheel(ex, ey, -3, 0, cw, ch) { dirty = true }
+            } else if ek == 7 {
+                $dz := ev
+                if (dz & 0x80000000) != 0 { dz = dz - 0x100000000 }
+                if app.handle_wheel(ex, ey, dz, 0, cw, ch) { dirty = true }
             } else if ek == 6 {
                 code := ev & 0xFFFF
                 mods := (ev >> 16) & 0xFF
@@ -246,8 +345,7 @@ fn run_xuos_native() int {
             plat.platform_sleep_ms(8)
         }
     }
-    reply := "theme=" + pcore.sel_s(app.theme.is_dark, "dark", "light") + ";cwd=" + app.active_cwd()
-    _ := plat.bootstrap_native_send(&reply)
+    send_xuos_prompt_reply(&app)
     << 0
 }
 
@@ -317,12 +415,9 @@ fn main() {
             open_toolbelt = true
         } else if a == "--pin" || a == "--always-on-top" {
             cfg.always_on_top = true
-        } else if a == "--visor" {
-            cfg.window_snap = pcore.SNAP_TOP
-        } else if a == "--snap" && i + 1 < args.len {
+        } else if a == "--hotkey" && i + 1 < args.len {
             ni := i + 1
-            sm := pcore.parse_snap_mode(&args[ni])
-            if sm >= 0 { cfg.window_snap = sm }
+            cfg.global_hotkey = pcore.parse_optional_key_chord(&args[ni], cfg.global_hotkey)
             i += 1
         } else if a == "--config" && i + 1 < args.len {
             i += 1
@@ -423,17 +518,11 @@ fn main() {
         <<< 1
     }
     plat.host_desktop_set_option_as_meta($&win, app.cfg.option_as_meta)
-    plat.host_desktop_set_magnetic_snap($&win, app.cfg.magnetic_snap)
     if app.want_sync_pin {
         app.want_sync_pin = false
         plat.host_desktop_set_always_on_top($&win, app.cfg.always_on_top)
     }
-    if app.pending_snap_mode >= 0 {
-        sm0 := app.pending_snap_mode
-        app.pending_snap_mode = -1
-        sr0 := plat.host_desktop_apply_snap($&win, sm0, app.cfg.window_width, app.cfg.window_height)
-        app.layout(sr0.w, sr0.h, &fonts)
-    }
+    app.global_hotkey_status = plat.host_desktop_sync_global_hotkey($&win, app.cfg.global_hotkey, false)
     $raster := plat.sw_raster_new(app.width, app.height)
     app.render($&raster, $&fonts)
     plat.host_desktop_present($&win, $&raster)
@@ -442,8 +531,16 @@ fn main() {
     $last_cur_shape := -1
     while !req_exit && !app.request_exit {
         plat.host_desktop_set_option_as_meta($&win, app.cfg.option_as_meta)
-        plat.host_desktop_set_magnetic_snap($&win, app.cfg.magnetic_snap)
-        plat.host_desktop_set_allow_alt_chords($&win, (app.prefs_open && app.prefs_key_recording >= 0) || pcore.keybinds_use_bare_alt(&app.cfg.keys))
+        hk_susp := app.prefs_open && app.prefs_key_recording >= 0
+        hk_st := plat.host_desktop_sync_global_hotkey($&win, app.cfg.global_hotkey, hk_susp)
+        if !hk_susp && hk_st != app.global_hotkey_status {
+            app.global_hotkey_status = hk_st
+            app.needs_full_redraw = true
+            if hk_st == pcore.GLOBAL_HOTKEY_FAILED && app.cfg.global_hotkey.key != 0 {
+                app.show_toast("Global Hotkey", "Shortcut conflicts with system/app; choose another")
+            }
+        }
+        plat.host_desktop_set_allow_alt_chords($&win, hk_susp || pcore.keybinds_use_bare_alt(&app.cfg.keys))
         evs := plat.host_desktop_poll_events($&win, $&req_exit)
         $dirty := app.tick()
         $off := 0
@@ -490,7 +587,7 @@ fn main() {
                     plat.set_fb_dpr(plat.host_desktop_pixel_scale(&win))
                     app.window_maximized = plat.host_desktop_is_maximized(&win)
                     app.layout(nw, nh, &fonts)
-                    if app.cfg.window_snap == pcore.SNAP_NONE && !win.is_snapped && !app.window_maximized && (nw != app.cfg.window_width || nh != app.cfg.window_height) {
+                    if !app.window_maximized && (nw != app.cfg.window_width || nh != app.cfg.window_height) {
                         app.cfg.window_width = nw
                         app.cfg.window_height = nh
                         app.mark_config_changed()
@@ -498,10 +595,9 @@ fn main() {
                     app.needs_full_redraw = true
                     dirty = true
                 }
-            } else if ek == 11 {
-                if app.cfg.window_snap != ev {
-                    app.cfg.window_snap = ev
-                    app.mark_config_changed()
+            } else if ek == 12 {
+                if plat.host_desktop_toggle_summon($&win) {
+                    app.window_focused = true
                     app.needs_full_redraw = true
                     dirty = true
                 }
@@ -546,15 +642,6 @@ fn main() {
         if app.want_sync_pin {
             app.want_sync_pin = false
             plat.host_desktop_set_always_on_top($&win, app.cfg.always_on_top)
-        }
-        if app.pending_snap_mode >= 0 {
-            sm := app.pending_snap_mode
-            app.pending_snap_mode = -1
-            sr := plat.host_desktop_apply_snap($&win, sm, app.cfg.window_width, app.cfg.window_height)
-            app.window_maximized = plat.host_desktop_is_maximized(&win)
-            app.layout(sr.w, sr.h, &fonts)
-            app.needs_full_redraw = true
-            dirty = true
         }
         if app.want_window_resize {
             app.want_window_resize = false

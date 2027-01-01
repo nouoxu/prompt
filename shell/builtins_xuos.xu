@@ -1,0 +1,393 @@
+@prompt/shell
+
+pcore #prompt/core
+plat #prompt/platform
+#strings
+
+fn xuos_parse_stat_field(stat &string, key string) int {
+    pat := key + "="
+    plen := pat.len
+    idx := pcore.index_of(stat, pat, 0)
+    if idx < 0 { << 0 }
+    $i := idx + plen
+    $v := 0
+    while i < stat.len {
+        ch := (*stat)[i] & 255
+        if ch < 48 || ch > 57 { <- }
+        v = v * 10 + (ch - 48)
+        i += 1
+    }
+    << v
+}
+
+fn xuos_pad_left(s string, width int) string {
+    $r := s + ""
+    while r.len < width { r = " " + r }
+    << r
+}
+
+fn xuos_pad_right(s string, width int) string {
+    $r := s + ""
+    while r.len < width { r = r + " " }
+    << r
+}
+
+fn xuos_fmt_sectors_h(secs int) string {
+    if secs <= 0 { << "0B" }
+    if secs >= 2097152 {
+        g10 := (secs * 10 + 1048576) / 2097152
+        << str(g10 / 10) + "." + str(g10 % 10) + "G"
+    }
+    if secs >= 2048 {
+        m10 := (secs * 10 + 1024) / 2048
+        << str(m10 / 10) + "." + str(m10 % 10) + "M"
+    }
+    if secs >= 2 {
+        << str((secs + 1) / 2) + "K"
+    }
+    << "512B"
+}
+
+fn xuos_strip_dashes(s &string) string {
+    $i := 0
+    while i < s.len {
+        if ((*s)[i] & 255) == 45 { i += 1 }
+        else { <- }
+    }
+    << (*s)[i : s.len]
+}
+
+fn xuos_clean_subapp_out(raw &string, nl &string) string {
+    $end := raw.len
+    while end > 0 && (((*raw)[end - 1] & 255) == 10 || ((*raw)[end - 1] & 255) == 13) {
+        end -= 1
+    }
+    if end <= 0 { << "" }
+    trimmed := (*raw)[0:end]
+    ol := strings.split(&trimmed, "\n")
+    $out := ""
+    for li in 0:ol.len {
+        $ln := ol[li] + ""
+        while ln.len > 0 && (ln[ln.len - 1] & 255) == 13 {
+            ln = ln[0 : ln.len - 1]
+        }
+        ln_tr := strings.trim_space(&ln)
+        if ln_tr.len > 0 && !(li == 0 && ln_tr == "exit=0" && ol.len > 1) {
+            out = out + ln + *nl
+        }
+    }
+    << out
+}
+
+fn xuos_exec_df(words &[]string, nl &string) StageExecOut {
+    $use_k := false
+    for wi in 1:words.len {
+        w := words[wi]
+        if pcore.starts_with(&w, "-") && pcore.index_of(&w, "k", 0) >= 0 && pcore.index_of(&w, "h", 0) < 0 {
+            use_k = true
+        }
+    }
+    s0 := plat.sys_native_telemetry(0)
+    fls := xuos_parse_stat_field(&s0, "files")
+    $maxi := xuos_parse_stat_field(&s0, "max_inodes")
+    if maxi <= 0 { maxi = 256 }
+    $dsec := xuos_parse_stat_field(&s0, "data_sectors")
+    $fsec := xuos_parse_stat_field(&s0, "free_sectors")
+    $tsec := xuos_parse_stat_field(&s0, "total_sectors")
+    chits := xuos_parse_stat_field(&s0, "cache_hits")
+    bchits := xuos_parse_stat_field(&s0, "blkfs_cache_hits")
+    bcdirty := xuos_parse_stat_field(&s0, "blkfs_cache_dirty")
+    bcflush := xuos_parse_stat_field(&s0, "blkfs_cache_flushes")
+    bcbg := xuos_parse_stat_field(&s0, "blkfs_cache_bg_flushes")
+    f32_tot := xuos_parse_stat_field(&s0, "fat32_sectors")
+    f32_free := xuos_parse_stat_field(&s0, "fat32_free_sectors")
+    e2_tot := xuos_parse_stat_field(&s0, "ext2_sectors")
+    e2_free := xuos_parse_stat_field(&s0, "ext2_free_sectors")
+    e2_inos := xuos_parse_stat_field(&s0, "ext2_inodes")
+    e2_finos := xuos_parse_stat_field(&s0, "ext2_free_inodes")
+    e2_grps := xuos_parse_stat_field(&s0, "ext2_groups")
+    if dsec <= 0 {
+        dsec = 130907
+        fsec = 89000
+    }
+    if tsec <= dsec { tsec = 165 + dsec }
+    fsec = pcore.clamp_i(fsec, 0, dsec)
+    usec := tsec - fsec
+    $cap_pct := 0
+    if tsec > 0 { cap_pct = pcore.clamp_i((usec * 100 + tsec / 2) / tsec, pcore.sel_i(usec > 0, 1, 0), 100) }
+    uino := pcore.clamp_i(fls, 0, maxi)
+    fino := maxi - uino
+    $ino_pct := 0
+    if maxi > 0 { ino_pct = pcore.clamp_i((uino * 100 + maxi / 2) / maxi, pcore.sel_i(uino > 0, 1, 0), 100) }
+    sz_s := pcore.sel_s(use_k, str(tsec / 2), xuos_fmt_sectors_h(tsec))
+    us_s := pcore.sel_s(use_k, str((usec + 1) / 2), xuos_fmt_sectors_h(usec))
+    av_s := pcore.sel_s(use_k, str(fsec / 2), xuos_fmt_sectors_h(fsec))
+    hdr_sz := pcore.sel_s(use_k, "1K-blk", "  Size")
+    root_dev := pcore.sel_s(xu_target_arch() == 0, "/dev/vda (XUFS) ", "/dev/vda1 (XUFS)")
+    $o := "Filesystem       " + hdr_sz + "   Used  Avail  Use%   Inodes  IUse%  Mounted on" + *nl
+    o = o + root_dev + " " + xuos_pad_left(sz_s, 6) + " " + xuos_pad_left(us_s, 6) + " " + xuos_pad_left(av_s, 6) + " " + xuos_pad_left(str(cap_pct) + "%", 5) + " " + xuos_pad_left(str(uino) + "/" + str(maxi), 8) + " " + xuos_pad_left(str(ino_pct) + "%", 6) + "  /" + *nl
+    if f32_tot > 0 {
+        f32_av := pcore.clamp_i(pcore.sel_i(f32_free > 0, f32_free, pcore.max_i(0, f32_tot - 259)), 0, f32_tot)
+        f32_use := pcore.max_i(0, f32_tot - f32_av)
+        f32_pct := pcore.clamp_i((f32_use * 100 + f32_tot / 2) / f32_tot, pcore.sel_i(f32_use > 0, 1, 0), 100)
+        f32_dev := pcore.sel_s(xu_target_arch() == 0, "/dev/vdb1(FAT32)", "/dev/nvme0n1p1  ")
+        f32_sz := pcore.sel_s(use_k, str(f32_tot / 2), xuos_fmt_sectors_h(f32_tot))
+        f32_us := pcore.sel_s(use_k, str((f32_use + 1) / 2), xuos_fmt_sectors_h(f32_use))
+        f32_as := pcore.sel_s(use_k, str(f32_av / 2), xuos_fmt_sectors_h(f32_av))
+        o = o + f32_dev + " " + xuos_pad_left(f32_sz, 6) + " " + xuos_pad_left(f32_us, 6) + " " + xuos_pad_left(f32_as, 6) + " " + xuos_pad_left(str(f32_pct) + "%", 5) + "      n/a    n/a  /Volumes/NVMe" + *nl
+    }
+    if e2_tot > 0 {
+        e2_av := pcore.clamp_i(pcore.sel_i(e2_free > 0, e2_free, pcore.max_i(0, e2_tot - 48)), 0, e2_tot)
+        e2_use := pcore.max_i(0, e2_tot - e2_av)
+        e2_pct := pcore.clamp_i((e2_use * 100 + e2_tot / 2) / e2_tot, pcore.sel_i(e2_use > 0, 1, 0), 100)
+        $etino := pcore.sel_i(e2_inos > 0, e2_inos, 128)
+        if etino <= 0 { etino = 1 }
+        efino := pcore.clamp_i(pcore.sel_i(e2_inos > 0, e2_finos, 116), 0, etino)
+        euino := etino - efino
+        eipct := pcore.clamp_i((euino * 100 + etino / 2) / etino, pcore.sel_i(euino > 0, 1, 0), 100)
+        e2_dev := pcore.sel_s(xu_target_arch() == 0, "/dev/vdc (ext2) ", "/dev/sda1 (ext2)")
+        e2_sz := pcore.sel_s(use_k, str(e2_tot / 2), xuos_fmt_sectors_h(e2_tot))
+        e2_us := pcore.sel_s(use_k, str((e2_use + 1) / 2), xuos_fmt_sectors_h(e2_use))
+        e2_as := pcore.sel_s(use_k, str(e2_av / 2), xuos_fmt_sectors_h(e2_av))
+        o = o + e2_dev + " " + xuos_pad_left(e2_sz, 6) + " " + xuos_pad_left(e2_us, 6) + " " + xuos_pad_left(e2_as, 6) + " " + xuos_pad_left(str(e2_pct) + "%", 5) + " " + xuos_pad_left(str(euino) + "/" + str(etino), 8) + " " + xuos_pad_left(str(eipct) + "%", 6) + "  /Volumes/SATA" + *nl
+    }
+    o = o + "XUFS v5: free_sectors=" + str(fsec) + "/" + str(dsec) + " | inodes=" + str(uino) + "/" + str(maxi) + " (" + str(fino) + " free) | pcache=" + str(chits) + " | bcache=" + str(bchits) + " (dirty=" + str(bcdirty) + " flushes=" + str(bcflush) + " bg=" + str(bcbg) + ")" + pcore.sel_s(e2_grps > 0, " | ext2_bg=" + str(e2_grps), "") + *nl
+    << StageExecOut{stdout_s: o, stderr_s: "", exit_code: 0, should_exit: false}
+}
+
+fn xuos_exec_kill(e $&ShellEnv, cmd &string, words &[]string, nl &string) StageExecOut {
+    if words.len < 2 {
+        msg := pcore.sel_s(*cmd == "killall", "usage: killall <folio|prompt|forge|monitor|preferences|horizon>", "usage: kill [-9|-15] <pid>...")
+        << StageExecOut{stdout_s: "", stderr_s: msg + *nl, exit_code: 1, should_exit: false}
+    }
+    $arg_i := 1
+    if *cmd == "kill" && arg_i < words.len && pcore.starts_with(&words[arg_i], "-") {
+        arg_i += 1
+        if arg_i < words.len && words[arg_i - 1] == "-s" { arg_i += 1 }
+    }
+    if arg_i >= words.len {
+        << StageExecOut{stdout_s: "", stderr_s: "usage: kill [-9|-15] <pid>..." + *nl, exit_code: 1, should_exit: false}
+    }
+    $out := ""
+    $err := ""
+    $rc := 0
+    $exit_self := false
+    for ki in arg_i:words.len {
+        tok := strings.trim_space(&words[ki])
+        if tok.len == 0 { -> }
+        $twi := -1
+        $tname := ""
+        $prot := false
+        if *cmd == "killall" {
+            low := pcore.to_lower_ascii(&tok)
+            if low == "folio" { twi = 0 }
+            else if low == "prompt" { twi = 1 }
+            else if low == "forge" { twi = 2 }
+            else if low == "monitor" || low == "scope" { twi = 3 }
+            else if low == "preferences" || low == "atelier" { twi = 4 }
+            else if low == "horizon" { twi = 5 }
+            else if low == "herald" || low == "lattice" { prot = true }
+        } else {
+            pid := pcore.parse_int_def(&tok, -1)
+            if pid == 1 || pid == 88 { prot = true }
+            else if pid == 102 { twi = 0 }
+            else if pid == 118 { twi = 1 }
+            else if pid == 124 { twi = 2 }
+            else if pid == 131 { twi = 3 }
+            else if pid == 138 { twi = 4 }
+            else if pid == 145 { twi = 5 }
+        }
+        if twi == 0 { tname = "Folio (PID 102)" }
+        else if twi == 1 { tname = "Prompt (PID 118)" }
+        else if twi == 2 { tname = "Forge (PID 124)" }
+        else if twi == 3 { tname = "Scope (PID 131)" }
+        else if twi == 4 { tname = "Atelier (PID 138)" }
+        else if twi == 5 { tname = "Horizon (PID 145)" }
+        if prot {
+            err = err + "kill: (" + tok + ") - Operation not permitted (protected system task)" + *nl
+            rc = 1
+        } else if twi == 1 {
+            exit_self = true
+            out = out + "[kill] Exiting Prompt (PID 118)" + *nl
+        } else if twi >= 0 && twi < 6 && e.xuos_wins_mask.len >= 6 && (e.xuos_wins_mask[twi] & 255) == 49 {
+            $nm := ""
+            for mi in 0:6 {
+                if mi == twi { nm = nm + "0" }
+                else { nm = nm + e.xuos_wins_mask[mi : mi + 1] }
+            }
+            e.xuos_wins_mask = nm
+            if e.xuos_kill_reqs.len > 0 { e.xuos_kill_reqs = e.xuos_kill_reqs + "," }
+            e.xuos_kill_reqs = e.xuos_kill_reqs + str(twi)
+            out = out + "[kill] Terminated " + tname + " (synced to Lattice on exit)" + *nl
+        } else {
+            err = err + "kill: (" + tok + ") - No such process" + *nl
+            rc = 1
+        }
+    }
+    << StageExecOut{stdout_s: out, stderr_s: err, exit_code: rc, should_exit: exit_self}
+}
+
+fn xuos_exec_xu(e &ShellEnv, words &[]string, nl &string) StageExecOut {
+    if words.len < 2 || xuos_strip_dashes(&words[1]) == "help" || xuos_strip_dashes(&words[1]) == "h" {
+        $o := "usage: xu <command> [arguments]" + *nl
+        o = o + "  build / run / test / check    compile, execute, or type-check .xu source" + *nl
+        o = o + "  version (--all, --version)    show toolchain version and host target" + *nl
+        o = o + "  targets / help                list supported targets or command help" + *nl
+        << StageExecOut{stdout_s: o, stderr_s: "", exit_code: 0, should_exit: false}
+    }
+    sub := xuos_strip_dashes(&words[1])
+    if sub == "version" || sub == "ver" || sub == "v" || sub == "V" {
+        if shell_fs_exists(&"/bin/xu") {
+            $kcmd := "/bin/xu --version"
+            for wi in 2:words.len { kcmd = kcmd + " " + words[wi] }
+            if plat.sys_native_exec_subapp(&kcmd) {
+                raw := plat.sys_native_telemetry(2)
+                cleaned := xuos_clean_subapp_out(&raw, nl)
+                if cleaned.len > 0 {
+                    << StageExecOut{stdout_s: cleaned, stderr_s: "", exit_code: 0, should_exit: false}
+                }
+            }
+        }
+        tgt := pcore.sel_s(xu_target_arch() == 0, "xuos-arm64", "xuos-x64")
+        chip := pcore.sel_s(xu_target_arch() == 0, "cortex-a76", "x86-64-v3")
+        $o := "Xu Compiler Toolchain (Prompt " + pcore.PROMPT_VERSION + ")" + *nl
+        o = o + "  compiler: /bin/xu" + *nl
+        o = o + "  target:   " + tgt + " (chip: " + chip + ")" + *nl
+        << StageExecOut{stdout_s: o, stderr_s: "", exit_code: 0, should_exit: false}
+    }
+    if words[1] == "targets" {
+        << StageExecOut{stdout_s: "Supported XuOS targets: xuos-arm64 · xuos-x64 · arm64-none · x64-none · riscv32imac-none" + *nl, stderr_s: "", exit_code: 0, should_exit: false}
+    }
+    if words[1] == "check" || words[1] == "build" || words[1] == "run" || words[1] == "test" {
+        $kcmd := "/bin/xu " + words[1]
+        for wi in 2:words.len {
+            $arg := words[wi] + ""
+            if !pcore.starts_with(&arg, "-") && (pcore.ends_with(&arg, ".xu") || pcore.starts_with(&arg, "./") || pcore.starts_with(&arg, "/")) {
+                arg = normalize_dir_path(&e.cwd, &arg)
+            }
+            kcmd = kcmd + " " + arg
+        }
+        if plat.sys_native_exec_subapp(&kcmd) {
+            raw := plat.sys_native_telemetry(2)
+            << StageExecOut{stdout_s: xuos_clean_subapp_out(&raw, nl), stderr_s: "", exit_code: 0, should_exit: false}
+        }
+        << StageExecOut{stdout_s: "", stderr_s: "xu: execution failed: " + kcmd + *nl, exit_code: 1, should_exit: false}
+    }
+    << StageExecOut{stdout_s: "", stderr_s: "xu: unknown command or option '" + words[1] + "'" + *nl, exit_code: 1, should_exit: false}
+}
+
+pub fn (e $&ShellEnv) try_exec_xuos_builtin(words &[]string, nl &string, handled $&bool) StageExecOut {
+    *handled = false
+    if !plat.platform_is_xuos() || words.len == 0 {
+        << StageExecOut{stdout_s: "", stderr_s: "", exit_code: 0, should_exit: false}
+    }
+    cmd := words[0]
+    if cmd == "df" {
+        *handled = true
+        << xuos_exec_df(words, nl)
+    }
+    if cmd == "mount" {
+        *handled = true
+        s0 := plat.sys_native_telemetry(0)
+        f32_sec := xuos_parse_stat_field(&s0, "fat32_sectors")
+        e2_sec := xuos_parse_stat_field(&s0, "ext2_sectors")
+        $o := ""
+        if xu_target_arch() == 0 {
+            o = o + "/dev/vda on / (xufs5, local, multi-extent, dual-sb, pcache)" + *nl
+            o = o + "xufs5-rw on /tmp (persistent-dir, least-privilege)" + *nl
+            if f32_sec > 0 { o = o + "/dev/vdb1 on /Volumes/NVMe (fat32, rw, vfat-lfn, gpt, virtio-mmio-blk)" + *nl }
+            if e2_sec > 0 { o = o + "/dev/vdc on /Volumes/SATA (ext2, rw, virtio-mmio-blk)" + *nl }
+        } else {
+            o = o + "/dev/vda1 on / (xufs5, local, multi-extent, dual-sb, pcache)" + *nl
+            if f32_sec > 0 { o = o + "/dev/nvme0n1p1 on /Volumes/NVMe (fat32, rw, vfat-lfn, gpt, pcie-nvme)" + *nl }
+            if e2_sec > 0 { o = o + "/dev/sda1 on /Volumes/SATA (ext2, rw, ahci-dma)" + *nl }
+        }
+        << StageExecOut{stdout_s: o, stderr_s: "", exit_code: 0, should_exit: false}
+    }
+    if cmd == "sync" {
+        *handled = true
+        s_pre := plat.sys_native_telemetry(0)
+        d_pre := xuos_parse_stat_field(&s_pre, "blkfs_cache_dirty")
+        if plat.sys_native_vfs_sync() {
+            s_post := plat.sys_native_telemetry(0)
+            fl_post := xuos_parse_stat_field(&s_post, "blkfs_cache_flushes")
+            bg_post := xuos_parse_stat_field(&s_post, "blkfs_cache_bg_flushes")
+            << StageExecOut{stdout_s: "VFS 64 KiB write-back block cache synced (flushed_dirty=" + str(d_pre) + " total_flushes=" + str(fl_post) + " bg=" + str(bg_post) + ")" + *nl, stderr_s: "", exit_code: 0, should_exit: false}
+        }
+        << StageExecOut{stdout_s: "", stderr_s: "sync: I/O error" + *nl, exit_code: 1, should_exit: false}
+    }
+    if cmd == "stat" {
+        *handled = true
+        s0 := strings.trim_space(&plat.sys_native_telemetry(0))
+        s3 := strings.trim_space(&plat.sys_native_telemetry(3))
+        << StageExecOut{stdout_s: "stat: " + s0 + *nl + "mach: " + s3 + *nl, stderr_s: "", exit_code: 0, should_exit: false}
+    }
+    if cmd == "ps" || cmd == "top" {
+        *handled = true
+        $o := ""
+        if cmd == "top" {
+            o = o + "stat: " + strings.trim_space(&plat.sys_native_telemetry(0)) + *nl
+        }
+        o = o + "  PID  PPID  STAT   MEM  COMMAND" + *nl
+        o = o + "    1     0  RUN   1.2M  /sbin/herald (org.xulang.herald)" + *nl
+        o = o + "   88     1  RUN  16.4M  /apps/XuDesktop.xapp (org.xulang.desktop)" + *nl
+        wm := e.xuos_wins_mask + ""
+        if wm.len >= 1 && (wm[0] & 255) == 49 { o = o + "  102     1  RUN   4.1M  /apps/XuFolio.xapp (org.xulang.folio)" + *nl }
+        o = o + "  118     1  RUN   3.8M  /apps/XuPrompt.xapp (org.xulang.prompt)" + *nl
+        if wm.len >= 3 && (wm[2] & 255) == 49 { o = o + "  124     1  RUN   4.6M  /apps/XuForge.xapp (org.xulang.forge)" + *nl }
+        if wm.len >= 4 && (wm[3] & 255) == 49 { o = o + "  131     1  RUN   2.9M  /apps/XuScope.xapp (org.xulang.scope)" + *nl }
+        if wm.len >= 5 && (wm[4] & 255) == 49 { o = o + "  138     1  RUN   2.4M  /apps/XuAtelier.xapp (org.xulang.atelier)" + *nl }
+        if wm.len >= 6 && (wm[5] & 255) == 49 { o = o + "  145     1  RUN   9.2M  /apps/XuBrowser.xapp (org.xulang.horizon)" + *nl }
+        << StageExecOut{stdout_s: o, stderr_s: "", exit_code: 0, should_exit: false}
+    }
+    if cmd == "kill" || cmd == "killall" {
+        *handled = true
+        << xuos_exec_kill(e, &cmd, words, nl)
+    }
+    if cmd == "xapps" {
+        *handled = true
+        xl := plat.xapp_native_list()
+        rows := strings.split(&xl, "\n")
+        $o := "  BUNDLE                    CAPS                              DENIES  LAST_DENY" + *nl
+        for ri in 0:rows.len {
+            tr := strings.trim_space(&rows[ri])
+            if tr.len > 0 {
+                cols := strings.split(&tr, "\t")
+                if cols.len >= 10 {
+                    o = o + "  " + xuos_pad_right(cols[0] + "", 26) + xuos_pad_right(cols[7] + "", 34) + xuos_pad_right(cols[8] + "", 8) + cols[9] + *nl
+                } else {
+                    o = o + "  " + tr + *nl
+                }
+            }
+        }
+        << StageExecOut{stdout_s: o, stderr_s: "", exit_code: 0, should_exit: false}
+    }
+    if cmd == "diag" {
+        *handled = true
+        if words.len < 2 {
+            << StageExecOut{stdout_s: "", stderr_s: "usage: diag <1..11>" + *nl, exit_code: 1, should_exit: false}
+        }
+        did := pcore.parse_int_def(&words[1], -1)
+        if did < 1 || did > 11 {
+            << StageExecOut{stdout_s: "", stderr_s: "diag: id must be 1..11" + *nl, exit_code: 1, should_exit: false}
+        }
+        _ := plat.sys_native_diag_run(did)
+        raw := plat.sys_native_telemetry(2)
+        << StageExecOut{stdout_s: xuos_clean_subapp_out(&raw, nl), stderr_s: "", exit_code: 0, should_exit: false}
+    }
+    if cmd == "arch" {
+        *handled = true
+        << StageExecOut{stdout_s: pcore.sel_s(xu_target_arch() == 0, "arm64", "x86_64") + *nl, stderr_s: "", exit_code: 0, should_exit: false}
+    }
+    if cmd == "sw_vers" {
+        *handled = true
+        $o := pcore.sel_s(xu_target_arch() == 0, "ProductName:      XuOS Studio (XuCore AArch64)", "ProductName:      XuOS Studio (XuCore + Hybrid XNU)") + *nl
+        o = o + "ProductVersion:   XuOS (Prompt " + pcore.PROMPT_VERSION + ")" + *nl
+        << StageExecOut{stdout_s: o, stderr_s: "", exit_code: 0, should_exit: false}
+    }
+    if cmd == "xu" {
+        *handled = true
+        << xuos_exec_xu(e, words, nl)
+    }
+    << StageExecOut{stdout_s: "", stderr_s: "", exit_code: 0, should_exit: false}
+}

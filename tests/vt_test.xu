@@ -249,7 +249,7 @@ fn test_ui_customization_and_workspace(s $&TestSuite) {
     s.check(app.cfg.theme_name == "nord" && app.theme.canvas_bg == 0x2E3440, "`ui theme nord` switched live app theme via OSC 1337")
 
     // Top-level `profile = "demo"` auto-applies profile settings while allowing explicit top-level overrides
-    prof_cfg_raw := "profile = \"demo\"\nfont_size = 22\nwindow_width = 1280\nwindow_height = 800\nbackground_opacity_pct = 82\nshell_args = \"-l -i\"\nstartup_cwd = \"/tmp\"\nxush_prompt = \"\\u:\\w \\$ \"\nshow_welcome = false\nzle_syntax_highlight = false\nzle_autosuggest = false\nhistory_limit = 500\ncustom_ansi_1 = \"#FF5566\"\nkeybind_new_tab = \"cmd+alt+n\"\nkeybind_clear = \"cmd+shift+l\"\nkeybind_palette = \"cmd+shift+o\"\n\n[profile.demo]\ntheme = \"nord\"\nchrome_style = \"zen\"\nfont_size = 18\ntab_bar_mode = \"bottom\"\n"
+    prof_cfg_raw := "profile = \"demo\"\nfont_size = 22\nwindow_width = 1280\nwindow_height = 800\nbackground_opacity_pct = 82\nshell_args = \"-l -i\"\nstartup_cwd = \"/tmp\"\nxush_prompt = \"\\u:\\w \\$ \"\nprompt_style = \"powerline\"\ninput_area_style = \"card\"\nprompt_symbol = \"λ\"\nprompt_show_git = false\nprompt_show_duration = false\nzle_history_substring = false\nxush_import_shell_history = false\nshow_welcome = false\nzle_syntax_highlight = false\nzle_autosuggest = false\nhistory_limit = 500\ncustom_ansi_1 = \"#FF5566\"\nkeybind_new_tab = \"cmd+alt+n\"\nkeybind_clear = \"cmd+shift+l\"\nkeybind_palette = \"cmd+shift+o\"\n\n[profile.demo]\ntheme = \"nord\"\nchrome_style = \"zen\"\nfont_size = 18\ntab_bar_mode = \"bottom\"\n"
     $pcfg := pcore.parse_config_xun(&prof_cfg_raw)
     s.check(pcfg.theme_name == "nord" && pcfg.chrome_style == pcore.CHROME_ZEN && pcfg.tab_bar_mode == pcore.TABBAR_BOTTOM, "top-level profile='demo' applied theme/chrome/tabbar")
     s.check(pcfg.font_size == 22 && pcfg.window_width == 1280 && pcfg.window_height == 800 && pcfg.background_opacity_pct == 82, "explicit top-level font_size/window/opacity overrode profile defaults")
@@ -258,6 +258,7 @@ fn test_ui_customization_and_workspace(s $&TestSuite) {
     pser := pcore.serialize_config_xun(&pcfg)
     prep := pcore.parse_config_xun(&pser)
     s.check(prep.active_profile == "demo" && prep.window_width == 1280 && prep.shell_args == "-l -i" && prep.xush_prompt == "\\u:\\w \\$ " && !prep.xush_welcome && !prep.zle_autosuggest && prep.history_limit == 500, "extended config.xun fields survived serialize -> parse round-trip")
+    s.check(prep.prompt_style == pcore.PROMPT_STYLE_POWERLINE && prep.input_area_style == pcore.INPUT_AREA_CARD && prep.prompt_symbol == "λ" && !prep.prompt_show_git && !prep.prompt_show_duration && !prep.zle_history_substring && !prep.xush_import_shell_history, "prompt & input-area config fields survived serialize -> parse round-trip")
     s.check(prep.custom_ansi[1] == 0xFF5566 && pcore.chord_matches(prep.keys.new_tab, 110, pcore.MOD_CMD | pcore.MOD_ALT, true) && pcore.chord_matches(prep.keys.clear, 108, pcore.MOD_CMD | pcore.MOD_SHIFT, true) && pcore.chord_matches(prep.keys.palette, 111, pcore.MOD_CMD | pcore.MOD_SHIFT, true), "keybindings and custom_ansi survived save round-trip without data loss")
 
     // Custom font path loading & translucent background opacity pixel alpha check
@@ -446,62 +447,18 @@ fn test_all_config_options_end_to_end(s $&TestSuite) {
     }
 }
 
-fn test_window_pin_and_snap(s $&TestSuite) {
-    // 1. parse_snap_mode & snap_mode_name round-trips + aliases
-    s.check(pcore.parse_snap_mode(&"visor") == pcore.SNAP_TOP && pcore.parse_snap_mode(&"quake") == pcore.SNAP_TOP, "parse_snap_mode maps visor/quake -> SNAP_TOP")
-    s.check(pcore.parse_snap_mode(&"dock") == pcore.SNAP_BOTTOM && pcore.parse_snap_mode(&"bottom") == pcore.SNAP_BOTTOM, "parse_snap_mode maps dock/bottom -> SNAP_BOTTOM")
-    s.check(pcore.parse_snap_mode(&"tl") == pcore.SNAP_TOP_LEFT && pcore.parse_snap_mode(&"br") == pcore.SNAP_BOTTOM_RIGHT, "parse_snap_mode maps tl/br quarters")
-    s.check(pcore.parse_snap_mode(&"restore") == pcore.SNAP_NONE && pcore.parse_snap_mode(&"float") == pcore.SNAP_NONE, "parse_snap_mode maps restore/float -> SNAP_NONE")
-    s.check(pcore.parse_snap_mode(&"max") == pcore.SNAP_MAXIMIZE && pcore.parse_snap_mode(&"bogus") == -1, "parse_snap_mode handles max and rejects unknown mode")
-    s.check(pcore.snap_mode_name(pcore.SNAP_TOP) == "top" && pcore.snap_mode_name(pcore.SNAP_LEFT) == "left" && pcore.snap_mode_name(pcore.SNAP_MAXIMIZE) == "maximize", "snap_mode_name round-trip names match")
-
-    // 2. compute_snap_rect for macOS (bottom_up=true) and Win32/X11 (bottom_up=false)
-    vis := pcore.WindowRect{x: 0, y: 40, w: 1440, h: 860}
-    r_top_mac := pcore.compute_snap_rect(pcore.SNAP_TOP, vis, 1000, 640, true)
-    r_top_win := pcore.compute_snap_rect(pcore.SNAP_TOP, vis, 1000, 640, false)
-    s.check(r_top_mac.x == 0 && r_top_mac.w == 1440 && r_top_mac.y + r_top_mac.h == 900, "compute_snap_rect SNAP_TOP bottom_up flush to top of visibleFrame")
-    s.check(r_top_win.x == 0 && r_top_win.w == 1440 && r_top_win.y == 40, "compute_snap_rect SNAP_TOP top_down flush to top of work area")
-
-    r_bot_mac := pcore.compute_snap_rect(pcore.SNAP_BOTTOM, vis, 1000, 640, true)
-    r_bot_win := pcore.compute_snap_rect(pcore.SNAP_BOTTOM, vis, 1000, 640, false)
-    s.check(r_bot_mac.y == 40 && r_bot_mac.w == 1440, "compute_snap_rect SNAP_BOTTOM bottom_up flush to bottom")
-    s.check(r_bot_win.y + r_bot_win.h == 900 && r_bot_win.w == 1440, "compute_snap_rect SNAP_BOTTOM top_down flush to bottom")
-
-    r_left := pcore.compute_snap_rect(pcore.SNAP_LEFT, vis, 1000, 640, true)
-    r_right := pcore.compute_snap_rect(pcore.SNAP_RIGHT, vis, 1000, 640, true)
-    s.check(r_left.x == 0 && r_left.w == 720 && r_left.h == 860 && r_right.x == 720 && r_right.w == 720, "compute_snap_rect left/right exact 50% halves")
-
-    r_ctr := pcore.compute_snap_rect(pcore.SNAP_CENTER, vis, 1000, 600, true)
-    s.check(r_ctr.x == 220 && r_ctr.y == 170 && r_ctr.w == 1000 && r_ctr.h == 600, "compute_snap_rect center positions cleanly")
-
-    // 3. compute_magnetic_align_rect within 20px threshold vs outside threshold
-    c_near_tl := pcore.WindowRect{x: 15, y: 58, w: 900, h: 600}
-    a_near_tl := pcore.compute_magnetic_align_rect(c_near_tl, vis, pcore.MAGNETIC_SNAP_PX)
-    s.check(a_near_tl.x == 0 && a_near_tl.y == 40, "magnetic align snaps top-left within 20px")
-
-    c_near_br := pcore.WindowRect{x: 525, y: 282, w: 900, h: 600}
-    a_near_br := pcore.compute_magnetic_align_rect(c_near_br, vis, pcore.MAGNETIC_SNAP_PX)
-    s.check(a_near_br.x == 540 && a_near_br.y == 300, "magnetic align snaps bottom-right within 20px")
-
-    c_far := pcore.WindowRect{x: 45, y: 90, w: 900, h: 600}
-    a_far := pcore.compute_magnetic_align_rect(c_far, vis, pcore.MAGNETIC_SNAP_PX)
-    s.check(a_far.x == 45 && a_far.y == 90, "magnetic align leaves window alone outside 20px threshold")
-
-    // 4. config.xun round-trip for always_on_top, magnetic_snap, window_snap, keybind_pin/visor, [profile.*]
+fn test_window_pin_and_controls(s $&TestSuite) {
+    // 1. config.xun round-trip for always_on_top, keybind_pin, [profile.*], and safe ignore of legacy snap keys
     $cfg := pcore.config_default()
     cfg.always_on_top = true
-    cfg.magnetic_snap = false
-    cfg.window_snap = pcore.SNAP_LEFT
     cfg.keys.pin = pcore.KeyChord{mods: pcore.MOD_CMD | pcore.MOD_ALT, key: 112}
-    cfg.keys.visor = pcore.KeyChord{mods: pcore.MOD_CTRL | pcore.MOD_ALT, key: 118}
     cfg.profiles[1].always_on_top = 1
-    ser := pcore.serialize_config_xun(&cfg)
+    ser := pcore.serialize_config_xun(&cfg) + "magnetic_snap = true\nwindow_snap = \"left\"\n"
     parsed := pcore.parse_config_xun(&ser)
-    s.check(parsed.always_on_top && !parsed.magnetic_snap && parsed.window_snap == pcore.SNAP_LEFT, "config.xun round-trip preserved always_on_top, magnetic_snap, window_snap")
-    s.check(pcore.chord_eq(parsed.keys.pin, cfg.keys.pin) && pcore.chord_eq(parsed.keys.visor, cfg.keys.visor), "config.xun round-trip preserved keybind_pin and keybind_visor")
+    s.check(parsed.always_on_top && pcore.chord_eq(parsed.keys.pin, cfg.keys.pin), "config.xun round-trip preserved always_on_top and keybind_pin while ignoring legacy snap keys")
     s.check(parsed.profiles[1].always_on_top == 1, "config.xun round-trip preserved profile always_on_top override")
 
-    // 5. Live app integration: ui pin/snap/magnetic-snap, titlebar buttons, popover, prefs, palette, shortcuts
+    // 2. Live app integration: ui pin, 2x2 controls, prefs opacity slider, palette, shortcut
     $def_cfg := pcore.config_default()
     def_cfg.shell_name = "xush"
     $app := papp.app_new(1120, 720, def_cfg, "/tmp")
@@ -509,19 +466,15 @@ fn test_window_pin_and_snap(s $&TestSuite) {
     $raster := plat.sw_raster_new(1120, 720)
     pi := app.active_pane_index()
 
-    _ := app.panes[pi].run_command_line("ui pin on; ui snap top; ui magnetic-snap off")
+    _ := app.panes[pi].run_command_line("ui pin on")
     _ := app.tick()
     s.check(app.cfg.always_on_top && app.want_sync_pin, "ui pin on toggled always_on_top and queued OS sync")
-    s.check(app.cfg.window_snap == pcore.SNAP_TOP && app.pending_snap_mode == pcore.SNAP_TOP, "ui snap top set window_snap and queued OS snap")
-    s.check(!app.cfg.magnetic_snap, "ui magnetic-snap off disabled magnetic snapping")
 
-    // Smart toggle: running ui snap top again restores SNAP_NONE
-    _ := app.panes[pi].run_command_line("ui snap top; ui pin toggle")
+    _ := app.panes[pi].run_command_line("ui pin toggle")
     _ := app.tick()
-    s.check(app.cfg.window_snap == pcore.SNAP_NONE && app.pending_snap_mode == pcore.SNAP_NONE, "ui snap top toggled back to SNAP_NONE")
     s.check(!app.cfg.always_on_top, "ui pin toggle turned always_on_top off")
 
-    // Top-left 2x2 centered Pin button (27, 27) & right-side Magnet popover (bi=0)
+    // Top-left 2x2 centered Pin button (27, 27)
     app.win_ctrl_policy = plat.win_ctrl_policy_default()
     s.check(
         plat.win_ctrl_hit_btn(&app.win_ctrl_policy, 0, 0, 11, 11) == plat.WIN_BTN_CLOSE &&
@@ -532,17 +485,6 @@ fn test_window_pin_and_snap(s $&TestSuite) {
     )
     _ := app.handle_pointer_down(27, 27)
     s.check(app.cfg.always_on_top, "top-left 2x2 Pin button toggled always_on_top on")
-    _ := app.handle_pointer_down(papp.titlebar_button_x(app.width, 0) + 12, 14)
-    s.check(app.snap_menu_open, "titlebar Magnet button (bi=0) opened snap popover")
-    app.render($&raster, $&fonts)
-    $spx := 0
-    $spy := 0
-    $spw := 0
-    $sph := 0
-    papp.snap_popover_bounds(app.width, $&spx, $&spy, $&spw, $&sph)
-    // Click Top Visor tile (col 0, row 0) inside #ui/widgets snap popover
-    _ := app.handle_pointer_down(spx + 60, spy + 61)
-    s.check(!app.snap_menu_open && app.cfg.window_snap == pcore.SNAP_TOP, "snap popover Top Visor button applied SNAP_TOP and dismissed popover")
 
     // Preferences Appearance tab Opacity slider drag
     app.prefs_open = true
@@ -553,9 +495,9 @@ fn test_window_pin_and_snap(s $&TestSuite) {
     $prw := 0
     $prh := 0
     papp.prefs_panel_bounds(app.width, app.height, $&prx, $&pry, $&prw, $&prh)
-    _ := app.handle_pointer_down_ex(prx + 290, pry + 209, 1, 0, 8, 18) // grab opacity slider
-    _ := app.handle_pointer_move(prx + 190, pry + 209, 1, 0, 8, 18) // drag left
-    _ := app.handle_pointer_up(prx + 190, pry + 209, 1, 0, 8, 18)
+    _ := app.handle_pointer_down_ex(prx + 290, pry + 165, 1, 0, 8, 18) // grab opacity slider
+    _ := app.handle_pointer_move(prx + 190, pry + 165, 1, 0, 8, 18) // drag left
+    _ := app.handle_pointer_up(prx + 190, pry + 165, 1, 0, 8, 18)
     s.check(app.cfg.background_opacity_pct < 90 && app.cfg.background_opacity_pct >= 10, "Preferences Appearance Opacity slider dragged opacity below 90%")
     app.cfg.background_opacity_pct = 100
     app.prefs_open = false
@@ -572,29 +514,22 @@ fn test_window_pin_and_snap(s $&TestSuite) {
     s.check(!app.want_window_minimize && !app.want_window_maximize && !app.cfg.always_on_top && plat.win_ctrl_slots(&app.win_ctrl_policy).len == 4 && plat.win_ctrl_left_inset(&app.win_ctrl_policy) == 47 && plat.win_ctrl_hit_btn(&app.win_ctrl_policy, 0, 0, 11, 11) == plat.WIN_BTN_CLOSE && plat.win_ctrl_hit_btn(&app.win_ctrl_policy, 0, 0, 27, 11) == -1 && plat.win_ctrl_hit_btn(&app.win_ctrl_policy, 0, 0, 11, 27) == -1 && plat.win_ctrl_hit_btn(&app.win_ctrl_policy, 0, 0, 27, 27) == -1, "close-only policy renders 4 fixed slots with disabled optional buttons non-interactive")
     app.win_ctrl_policy = plat.win_ctrl_policy_default()
 
-    // Command Palette actions & keyboard shortcuts
+    // Command Palette action & keyboard shortcut
     p_pin := "toggle_pin"
-    p_left := "snap:left"
     papp.execute_palette_action($&app, &p_pin)
-    papp.execute_palette_action($&app, &p_left)
-    s.check(app.cfg.always_on_top && app.cfg.window_snap == pcore.SNAP_LEFT, "palette toggle_pin and snap:left executed")
+    s.check(app.cfg.always_on_top, "palette toggle_pin executed")
 
     is_mac := xu_target_os() == plat.PLAT_MACOS
     $cs := pcore.MOD_CMD | pcore.MOD_SHIFT
     if !is_mac { cs = pcore.MOD_CTRL | pcore.MOD_SHIFT }
     _ := app.handle_key_down(97, cs) // Cmd+Shift+A pin
-    _ := app.handle_key_down(117, cs) // Cmd+Shift+U visor
-    s.check(!app.cfg.always_on_top && app.cfg.window_snap == pcore.SNAP_TOP, "Cmd+Shift+A and Cmd+Shift+U toggled pin and visor")
-    _ := app.handle_key_down(pcore.KEY_RIGHT, pcore.MOD_CTRL | pcore.MOD_ALT)
-    s.check(app.cfg.window_snap == pcore.SNAP_RIGHT, "Ctrl+Alt+Right snapped window to right half")
+    s.check(!app.cfg.always_on_top, "Cmd+Shift+A toggled pin off")
     for ci in 0:app.panes.len { app.panes[ci].close_session() }
 
-    // 6. Shell tab completions for ui pin / ui snap / ui magnetic-snap
+    // 3. Shell tab completion for ui pin
     $c_env := psh.shell_env_new("/tmp")
     cr_pin := pcomp.complete_line(&c_env, &"ui pin ", 7)
-    cr_snap := pcomp.complete_line(&c_env, &"ui snap v", 9)
-    cr_mag := pcomp.complete_line(&c_env, &"ui magnetic-snap ", 17)
-    s.check(cr_pin.candidates.len == 3 && cr_snap.candidates.len == 1 && cr_snap.candidates[0] == "visor" && cr_mag.candidates.len == 3, "comp completed ui pin, ui snap v -> visor, and ui magnetic-snap")
+    s.check(cr_pin.candidates.len == 3, "comp completed ui pin options")
 }
 
 fn test_osc7_windows_drive_uri(s $&TestSuite) {
@@ -660,7 +595,7 @@ fn main() {
         test_reflow_osc_and_paste_security($&suite)
         test_ui_customization_and_workspace($&suite)
         test_all_config_options_end_to_end($&suite)
-        test_window_pin_and_snap($&suite)
+        test_window_pin_and_controls($&suite)
         test_osc7_windows_drive_uri($&suite)
         test_windows_paths_and_home_cd($&suite)
     }

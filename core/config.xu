@@ -50,8 +50,7 @@ pub struct PromptConfig {
     pub window_width int
     pub window_height int
     pub always_on_top bool
-    pub magnetic_snap bool
-    pub window_snap int
+    pub global_hotkey KeyChord
     pub window_padding_x int
     pub window_padding_y int
     pub pane_gap int
@@ -72,9 +71,16 @@ pub struct PromptConfig {
     pub shell_args string
     pub startup_cwd string
     pub xush_prompt string
+    pub prompt_style int
+    pub input_area_style int
+    pub prompt_symbol string
+    pub prompt_show_git bool
+    pub prompt_show_duration bool
     pub xush_welcome bool
     pub zle_syntax_highlight bool
     pub zle_autosuggest bool
+    pub zle_history_substring bool
+    pub xush_import_shell_history bool
     pub history_limit int
     pub update_mirror string
     pub auto_check_updates bool
@@ -187,8 +193,7 @@ pub fn config_default() PromptConfig {
         window_width: DEF_WIN_W,
         window_height: DEF_WIN_H,
         always_on_top: false,
-        magnetic_snap: true,
-        window_snap: SNAP_NONE,
+        global_hotkey: KeyChord{mods: 0, key: 0},
         window_padding_x: 12,
         window_padding_y: 10,
         pane_gap: 1,
@@ -209,9 +214,16 @@ pub fn config_default() PromptConfig {
         shell_args: "",
         startup_cwd: "",
         xush_prompt: "",
+        prompt_style: PROMPT_STYLE_CLASSIC,
+        input_area_style: INPUT_AREA_TINT,
+        prompt_symbol: "❯",
+        prompt_show_git: true,
+        prompt_show_duration: true,
         xush_welcome: true,
         zle_syntax_highlight: true,
         zle_autosuggest: true,
+        zle_history_substring: true,
+        xush_import_shell_history: true,
         history_limit: 1000,
         update_mirror: "",
         auto_check_updates: false,
@@ -468,10 +480,11 @@ pub fn ui_subcommand_names() []string {
         "accent", "ansi", "auto-check-updates", "auto-close", "autosuggest", "bell", "bg", "blink",
         "bold-bright", "cellwidth", "chrome", "confirm-paste", "copy-select",
         "cursor", "cursor-color", "dim", "equalize", "export", "fg", "font",
-        "font-family", "gap", "gutter", "help", "highlight", "history-limit",
-        "lineheight", "locale", "magnetic-snap", "opacity", "option-meta", "osc52", "pad",
-        "paste-sanitize", "pin", "profile", "readonly", "reset", "save", "scrollback",
-        "scrollbar", "selection", "shell", "snap", "statusbar", "tabbar", "theme",
+        "font-family", "gap", "gutter", "help", "highlight", "history-limit", "history-substring", "hotkey",
+        "import-history", "input-style", "lineheight", "locale", "opacity", "option-meta", "osc52", "pad",
+        "paste-sanitize", "pin", "profile", "prompt-duration", "prompt-git", "prompt-style", "prompt-symbol",
+        "readonly", "reset", "save", "scrollback",
+        "scrollbar", "selection", "shell", "statusbar", "tabbar", "theme",
         "timestamps", "title", "toolbelt", "update", "update-mirror", "welcome", "window-size", "xush-prompt"
     ]
 }
@@ -485,8 +498,10 @@ pub fn is_ui_kv_subcommand(sub &string) bool {
        *sub == "pad" || *sub == "paste-sanitize" || *sub == "readonly" || *sub == "scrollback" ||
        *sub == "scrollbar" || *sub == "shell" || *sub == "statusbar" || *sub == "tabbar" ||
        *sub == "timestamps" || *sub == "toolbelt" || *sub == "update-mirror" || *sub == "welcome" ||
-       *sub == "history-limit" || *sub == "window-size" ||
-       *sub == "magnetic-snap" || *sub == "pin" || *sub == "snap"
+       *sub == "history-limit" || *sub == "history-substring" || *sub == "import-history" ||
+       *sub == "input-style" || *sub == "prompt-duration" || *sub == "prompt-git" ||
+       *sub == "prompt-style" || *sub == "prompt-symbol" || *sub == "window-size" ||
+       *sub == "hotkey" || *sub == "pin"
 }
 
 fn parse_color_override_val(val &string, vlow &string, dst $&int) bool {
@@ -528,13 +543,14 @@ pub fn apply_config_kv(cfg $&PromptConfig, raw_key &string, raw_val &string) boo
     else if key == "always_on_top" || key == "always-on-top" || key == "pin" || key == "topmost" {
         if vlow == "toggle" { cfg.always_on_top = !cfg.always_on_top }
         else { cfg.always_on_top = parse_bool_val(&vlow, cfg.always_on_top) }
-    } else if key == "magnetic_snap" || key == "magnetic-snap" || key == "edge_snap" || key == "edge-snap" {
-        if vlow == "toggle" { cfg.magnetic_snap = !cfg.magnetic_snap }
-        else { cfg.magnetic_snap = parse_bool_val(&vlow, cfg.magnetic_snap) }
-    } else if key == "window_snap" || key == "window-snap" || key == "snap" {
-        sm := parse_snap_mode(&vlow)
-        if sm >= 0 { cfg.window_snap = sm }
-        else { ok = false }
+    } else if key == "global_hotkey" || key == "global-hotkey" || key == "hotkey" || key == "summon_hotkey" || key == "summon-hotkey" {
+        if vlow == "" || vlow == "none" || vlow == "off" || vlow == "disabled" || vlow == "clear" {
+            cfg.global_hotkey = KeyChord{mods: 0, key: 0}
+        } else {
+            parsed := parse_optional_key_chord(&val, KeyChord{mods: 0, key: 0})
+            if parsed.key != 0 { cfg.global_hotkey = parsed }
+            else { ok = false }
+        }
     } else if key == "window-size" || key == "window_size" {
         $ww := cfg.window_width
         $wh := cfg.window_height
@@ -573,8 +589,20 @@ pub fn apply_config_kv(cfg $&PromptConfig, raw_key &string, raw_val &string) boo
         if vlow == "reset" || vlow == "default" { cfg.xush_prompt = "" }
         else { cfg.xush_prompt = val }
     } else if key == "show_welcome" || key == "welcome" { cfg.xush_welcome = parse_bool_val(&vlow, cfg.xush_welcome) }
+    else if key == "prompt_style" || key == "prompt-style" { cfg.prompt_style = parse_prompt_style(&vlow) }
+    else if key == "input_area_style" || key == "input_style" || key == "input-style" || key == "input-area" { cfg.input_area_style = parse_input_area_style(&vlow) }
+    else if key == "prompt_symbol" || key == "prompt-symbol" {
+        sym := strings.trim_space(&val)
+        if vlow == "reset" || vlow == "default" { cfg.prompt_symbol = "❯" }
+        else if sym.len > 0 && sym.len <= 8 { cfg.prompt_symbol = sym }
+        else { ok = false }
+    }
+    else if key == "prompt_show_git" || key == "prompt-git" { cfg.prompt_show_git = parse_bool_val(&vlow, cfg.prompt_show_git) }
+    else if key == "prompt_show_duration" || key == "prompt-duration" { cfg.prompt_show_duration = parse_bool_val(&vlow, cfg.prompt_show_duration) }
     else if key == "zle_syntax_highlight" || key == "highlight" { cfg.zle_syntax_highlight = parse_bool_val(&vlow, cfg.zle_syntax_highlight) }
     else if key == "zle_autosuggest" || key == "autosuggest" { cfg.zle_autosuggest = parse_bool_val(&vlow, cfg.zle_autosuggest) }
+    else if key == "zle_history_substring" || key == "history-substring" { cfg.zle_history_substring = parse_bool_val(&vlow, cfg.zle_history_substring) }
+    else if key == "xush_import_shell_history" || key == "import-history" { cfg.xush_import_shell_history = parse_bool_val(&vlow, cfg.xush_import_shell_history) }
     else if key == "history_limit" || key == "history-limit" { cfg.history_limit = clamp_i(parse_int_def(&val, cfg.history_limit), 50, 50000) }
     else if key == "update_mirror" || key == "update-mirror" {
         if vlow == "reset" || vlow == "default" || vlow == "none" { cfg.update_mirror = "" }

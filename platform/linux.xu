@@ -74,18 +74,14 @@ pub fn host_native_set_always_on_top(on bool) bool {
 
 pub fn host_native_window_level() int { << 0 }
 
-pub fn host_native_mouse_left_down() bool { << false }
+pub fn host_native_unregister_global_hotkey() {}
 
-pub fn host_native_query_geometry(out_win $&pcore.WindowRect, out_vis $&pcore.WindowRect, out_mx $&int, out_my $&int, out_bottom_up $&bool) bool {
-    _ := out_win
-    _ := out_vis
-    _ := out_mx
-    _ := out_my
-    _ := out_bottom_up
-    << false
+pub fn host_native_register_global_hotkey(mods int, key int) int {
+    _ := mods
+    _ := key
+    << pcore.GLOBAL_HOTKEY_UNSUPPORTED
 }
 
-pub fn host_native_set_window_rect(r pcore.WindowRect) bool {
-    _ := r
-    << false
-}
+pub fn host_native_poll_global_hotkey() bool { << false }
+
+pub fn host_native_toggle_summon_window() bool { << false }
