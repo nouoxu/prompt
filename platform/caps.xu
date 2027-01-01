@@ -325,6 +325,14 @@ pub fn platform_find_asset(name string) string {
     if xu_target_os() == PLAT_XUOS {
         xp := "/etc/xu/" + name
         if try_read(xp + "", "").len > 64 { << xp }
+        fp := "/etc/fonts/" + name
+        if try_read(fp + "", "").len > 64 { << fp }
+        tp := "/etc/tables/" + name
+        if try_read(tp + "", "").len > 64 { << tp }
+        bp := "/etc/brand/" + name
+        if try_read(bp + "", "").len > 64 { << bp }
+        dp := "/etc/defaults/" + name
+        if try_read(dp + "", "").len > 64 { << dp }
         << "/etc/" + name
     }
     env_dir := os.getenv("PROMPT_ASSETS")

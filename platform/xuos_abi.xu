@@ -126,6 +126,7 @@ static $g_comp_seq u32 = u32(0)
 static $g_comp_in_rx_h u64 = u64(0)
 static $g_comp_in_key u64 = u64(0)
 static $g_comp_in_min_seq u32 = u32(1)
+static $g_comp_btns u32 = u32(0)
 
 fn xuos_wr_u32_le(p u64, off int, v u32) {
     unsafe {
@@ -349,7 +350,7 @@ fn xuos_comp_try_connect(w int, h int) u64 {
         xuos_wr_u32_le(tp, 32, u32(w))
         xuos_wr_u32_le(tp, 36, u32(h))
         xuos_wr_u32_le(tp, 40, u32(pages))
-        xuos_wr_u32_le(tp, 44, u32(2))
+        xuos_wr_u32_le(tp, 44, u32(10))
         $rel := u64(0)
         if !xuos_comp_send_recv(ep, u64(1), tp, ro_h, rp, $&rel) || xuos_rd_u32_le(rp, 8) != u32(7) || xuos_rd_u32_le(rp, 40) != u32(1) {
             if rel > u64(0) { _ := arch.syscall1(XU_SYS_HANDLE_CLOSE, rel) }
@@ -392,6 +393,7 @@ fn xuos_comp_try_connect(w int, h int) u64 {
         g_comp_in_rx_h = in_rx
         g_comp_in_key = in_key
         g_comp_in_min_seq = u32(1)
+        g_comp_btns = u32(0)
         << va
     }
 }
@@ -551,11 +553,47 @@ fn xuos_ring_input_poll(buf_ptr u64, max_bytes int) int {
                 $out5 := [5]u32{}
                 if xuos_comp_open_input(&pkt, g_comp_in_key, g_comp_sid, g_comp_in_min_seq, $&out5) {
                     g_comp_in_min_seq = out5[4] + u32(1)
-                    if out5[0] >= u32(1) && out5[0] <= u32(5) {
-                        xuos_wr_u32_le(buf_ptr + u64(written), 0, out5[0])
+                    ck := out5[0]
+                    $ek := u32(0)
+                    $ev := out5[3]
+                    if ck == u32(3) {
+                        ek = u32(1)
+                        ev = (out5[3] & ~u32(7)) | (g_comp_btns & u32(7))
+                    } else if ck == u32(4) || ck == u32(6) {
+                        g_comp_btns = g_comp_btns | u32(1)
+                        ek = u32(2)
+                        ev = (out5[3] & ~u32(7)) | u32(1)
+                    } else if ck == u32(5) || ck == u32(7) {
+                        g_comp_btns = g_comp_btns & ~u32(1)
+                        ek = u32(3)
+                        ev = (out5[3] & ~u32(7)) | u32(1)
+                    } else if ck == u32(10) {
+                        g_comp_btns = g_comp_btns | u32(2)
+                        ek = u32(2)
+                        ev = (out5[3] & ~u32(7)) | u32(2)
+                    } else if ck == u32(11) {
+                        g_comp_btns = g_comp_btns & ~u32(2)
+                        ek = u32(3)
+                        ev = (out5[3] & ~u32(7)) | u32(2)
+                    } else if ck == u32(1) {
+                        ek = u32(6)
+                    } else if ck == u32(2) {
+                        ek = u32(9)
+                    } else if ck == u32(12) {
+                        ek = u32(7)
+                    } else if ck == u32(8) {
+                        ek = u32(10)
+                        ev = u32(1)
+                    } else if ck == u32(9) {
+                        g_comp_btns = u32(0)
+                        ek = u32(10)
+                        ev = u32(0)
+                    }
+                    if ek != u32(0) {
+                        xuos_wr_u32_le(buf_ptr + u64(written), 0, ek)
                         xuos_wr_u32_le(buf_ptr + u64(written), 4, out5[1])
                         xuos_wr_u32_le(buf_ptr + u64(written), 8, out5[2])
-                        xuos_wr_u32_le(buf_ptr + u64(written), 12, out5[3])
+                        xuos_wr_u32_le(buf_ptr + u64(written), 12, ev)
                         written += 16
                     }
                 }
@@ -682,7 +720,7 @@ fn xuos_locale_set(tag &string) bool {
 
 fn xuos_telemetry(kind int) string {
     $cap := 4096
-    if kind == 1 { cap = 8192 }
+    if kind == 1 { cap = 32768 }
     else if kind == 2 { cap = 49152 }
     z := " "
     $buf := strings.repeat(&z, cap)
