@@ -73,13 +73,121 @@ fn parse_wc_conf_file(path &string, pol $&WindowControlPolicy) {
     pol.show_pin = np.show_pin
 }
 
+pub fn platform_system_config_path() string {
+    os_id := xu_target_os()
+    if os_id == PLAT_XUOS { << "/tmp/xu/system.xun" }
+    ov := os.getenv("XU_SYSTEM_CONFIG")
+    if ov.len > 0 { << ov }
+    if os_id == PLAT_WINDOWS {
+        ad := os.getenv("APPDATA")
+        if ad.len > 0 { << ad + "\\Xu\\system.xun" }
+        << "Xu\\system.xun"
+    }
+    xdg := os.getenv("XDG_CONFIG_HOME")
+    if xdg.len > 0 { << xdg + "/xu/system.xun" }
+    hm := os.getenv("HOME")
+    if hm.len > 0 { << hm + "/.config/xu/system.xun" }
+    << "/tmp/xu/system.xun"
+}
+
+pub fn platform_shared_assets_dirs() []string {
+    $out := []string{}
+    os_id := xu_target_os()
+    if os_id == PLAT_XUOS { << out }
+    env := os.getenv("XU_ASSETS_DIR")
+    if env.len > 0 { out.push(env) }
+    home := os.getenv("HOME")
+    if os_id == PLAT_MACOS {
+        if home.len > 0 { out.push(home + "/Library/Application Support/Xu/assets") }
+        out.push("/Library/Application Support/Xu/assets")
+        out.push("/opt/homebrew/share/assets")
+        out.push("/opt/homebrew/share/xu-assets")
+        out.push("/usr/local/share/assets")
+        out.push("/usr/local/share/xu-assets")
+    } else if os_id == PLAT_WINDOWS {
+        lad := os.getenv("LOCALAPPDATA")
+        if lad.len > 0 { out.push(lad + "\\Xu\\assets") }
+        pd := os.getenv("ProgramData")
+        if pd.len > 0 { out.push(pd + "\\Xu\\assets") }
+    } else {
+        xdg := os.getenv("XDG_DATA_HOME")
+        if xdg.len > 0 { out.push(xdg + "/xu/assets") }
+        if home.len > 0 { out.push(home + "/.local/share/xu/assets") }
+        out.push("/usr/share/xu/assets")
+        out.push("/usr/local/share/assets")
+        out.push("/usr/local/share/xu-assets")
+    }
+    out.push("../assets")
+    out.push("../xu-assets")
+    out.push("../../assets")
+    out.push("../../xu-assets")
+    << out
+}
+
+fn parse_wc_bool_xun(v &string, fallback bool) bool {
+    low := pcore.to_lower_ascii(v)
+    if low == "true" || low == "1" || low == "yes" { << true }
+    if low == "false" || low == "0" || low == "no" { << false }
+    << fallback
+}
+
+fn parse_wc_system_xun_file(path &string, pol $&WindowControlPolicy) {
+    raw := try_read(*path + "", "")
+    if raw.len == 0 { << }
+    $pos := 0
+    while pos < raw.len {
+        $eol := pos
+        while eol < raw.len && (raw[eol] & 255) != 10 { eol += 1 }
+        ln_r := raw[pos:eol]
+        pos = eol + 1
+        $s := 0
+        $e := ln_r.len
+        while s < e && ((ln_r[s] & 255) == 32 || (ln_r[s] & 255) == 9) { s += 1 }
+        while e > s && ((ln_r[e - 1] & 255) == 32 || (ln_r[e - 1] & 255) == 9 || (ln_r[e - 1] & 255) == 13) { e -= 1 }
+        if e <= s || (ln_r[s] & 255) == 35 { -> }
+        ln := ln_r[s:e]
+        $sep := -1
+        for i in 0:ln.len {
+            c := ln[i] & 255
+            if c == 58 || c == 61 {
+                sep = i
+                <-
+            }
+        }
+        if sep <= 0 { -> }
+        kr := ln[0:sep]
+        $ke := kr.len
+        while ke > 0 && ((kr[ke - 1] & 255) == 32 || (kr[ke - 1] & 255) == 9) { ke -= 1 }
+        k := pcore.to_lower_ascii(&kr[0:ke])
+        vr := ln[sep + 1 : ln.len]
+        $vs := 0
+        while vs < vr.len && ((vr[vs] & 255) == 32 || (vr[vs] & 255) == 9) { vs += 1 }
+        $v := vr[vs:vr.len]
+        if pcore.starts_with(&v, "!b ") { v = v[3:v.len] }
+        if v.len >= 2 && (v[0] & 255) == 34 && (v[v.len - 1] & 255) == 34 { v = v[1 : v.len - 1] }
+        if k == "window_controls_min" || k == "winctrl_min" || k == "min" || k == "show_min" {
+            pol.show_min = parse_wc_bool_xun(&v, pol.show_min)
+        } else if k == "window_controls_max" || k == "winctrl_max" || k == "max" || k == "show_max" {
+            pol.show_max = parse_wc_bool_xun(&v, pol.show_max)
+        } else if k == "window_controls_pin" || k == "winctrl_pin" || k == "pin" || k == "show_pin" {
+            pol.show_pin = parse_wc_bool_xun(&v, pol.show_pin)
+        }
+    }
+}
+
 pub fn platform_win_ctrl_policy() WindowControlPolicy {
     $pol := win_ctrl_policy_default()
     os_id := xu_target_os()
     if os_id == PLAT_XUOS {
+        ep := "/etc/xu/system.xun"
+        parse_wc_system_xun_file(&ep, $&pol)
+        tp := "/tmp/xu/system.xun"
+        parse_wc_system_xun_file(&tp, $&pol)
         cp := "/tmp/desktop.conf"
         parse_wc_conf_file(&cp, $&pol)
     } else {
+        sys_p := platform_system_config_path()
+        parse_wc_system_xun_file(&sys_p, $&pol)
         $conf := os.getenv("XU_SYSTEM_WIN_CTRL_CONF")
         if conf.len == 0 {
             if os_id == PLAT_WINDOWS {
@@ -215,12 +323,20 @@ fn plat_path_parent(p &string) string {
 
 pub fn platform_find_asset(name string) string {
     if xu_target_os() == PLAT_XUOS {
+        xp := "/etc/xu/" + name
+        if try_read(xp + "", "").len > 64 { << xp }
         << "/etc/" + name
     }
     env_dir := os.getenv("PROMPT_ASSETS")
     if env_dir.len > 0 {
         ce := plat_join_path(&env_dir, &name)
         if try_read(ce + "", "").len > 64 { << ce }
+        f_sub := "fonts/" + name
+        cef := plat_join_path(&env_dir, &f_sub)
+        if try_read(cef + "", "").len > 64 { << cef }
+        b_sub := "brand/" + name
+        ceb := plat_join_path(&env_dir, &b_sub)
+        if try_read(ceb + "", "").len > 64 { << ceb }
     }
     args := os.args()
     if args.len > 0 && args[0].len > 0 {
@@ -239,12 +355,29 @@ pub fn platform_find_asset(name string) string {
     }
     cands := [
         "assets/" + name,
-        "../assets/" + name,
-        "/etc/" + name
+        "../assets/" + name
     ]
     for i in 0:cands.len {
         if try_read(cands[i] + "", "").len > 64 { << cands[i] + "" }
     }
+    shared := platform_shared_assets_dirs()
+    f_rel := "fonts/" + name
+    t_rel := "tables/" + name
+    b_rel := "brand/" + name
+    for i in 0:shared.len {
+        pf := plat_join_path(&shared[i], &f_rel)
+        if try_read(pf + "", "").len > 64 { << pf }
+        pt := plat_join_path(&shared[i], &t_rel)
+        if try_read(pt + "", "").len > 64 { << pt }
+        pb := plat_join_path(&shared[i], &b_rel)
+        if try_read(pb + "", "").len > 64 { << pb }
+        pr := plat_join_path(&shared[i], &name)
+        if try_read(pr + "", "").len > 64 { << pr }
+    }
+    etc_xu := "/etc/xu/" + name
+    if try_read(etc_xu + "", "").len > 64 { << etc_xu }
+    etc_p := "/etc/" + name
+    if try_read(etc_p + "", "").len > 64 { << etc_p }
     << "assets/" + name
 }
 

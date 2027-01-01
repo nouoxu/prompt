@@ -478,11 +478,14 @@ fn test_phase5_workspace_ux_palette_and_selection(s $&TestSuite) {
     s.check(cr_opt.candidates.len == 1 && cr_opt.candidates[0] == "option-meta", "comp completed `ui opt` -> option-meta from canonical registry")
     s.check(cr_thm.candidates.len == 1 && cr_thm.candidates[0] == "tokyo-night", "comp completed `ui theme tok` -> tokyo-night")
     s.check(cr_tb.candidates.len == 1 && cr_tb.candidates[0] == "toolbelt", "comp completed `ui tool` -> toolbelt")
-    $tb_hits_ok := papp.TITLEBAR_BTN_COUNT == 5
+    $tb_hits_ok := papp.TITLEBAR_BTN_COUNT == 6
     for bi in 0:papp.TITLEBAR_BTN_COUNT {
         if papp.titlebar_button_index_at(1120, papp.titlebar_button_x(1120, bi) + 10, 14) != bi { tb_hits_ok = false }
     }
-    s.check(tb_hits_ok, "titlebar_button_index_at matched all 5 distinct icon button positions")
+    _ := app.handle_pointer_down(papp.titlebar_button_x(app.width, 5) + 12, 14)
+    tb_about_ok := app.about_modal_mode == 1
+    app.close_about_modal()
+    s.check(tb_hits_ok && tb_about_ok, "titlebar_button_index_at matched 6 icons and About opens")
 
     // Command Palette top-right close icon button & Paste Dialog top-right close icon button
     app.palette_open = true
@@ -788,12 +791,7 @@ fn main() {
     test_custom_xushrc_and_prompt($&suite)
     test_vi_keys_decscusr_and_fg_pty_handoff($&suite)
     test_lifted_connected_tabs($&suite)
-    _ := os.remove_all(iso_dir) >>> (err) {
-        _ := err
-        <<
-    }
+    _ := os.remove_all(iso_dir) >>> (err) { _ := err }
     println("PASS: shell_pty_test.xu completed (" + str(suite.passed) + " passed, " + str(suite.failed) + " failed)")
-    if suite.failed > 0 {
-        <<< 1
-    }
+    if suite.failed > 0 { <<< 1 }
 }

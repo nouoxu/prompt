@@ -1,0 +1,502 @@
+@prompt/shell
+
+pcore #prompt/core
+plat #prompt/platform
+
+// Centralized per-command help registry and --help/-h dispatch for xush builtins.
+
+fn expand_help_nl(s &string, nl &string) string {
+    $out := ""
+    for i in 0:s.len {
+        b := (*s)[i] & 255
+        if b == 10 {
+            out = out + *nl + "           "
+        } else {
+            out.push_byte(b)
+        }
+    }
+    << out
+}
+
+fn h_doc(name string, summary string, usage string, opts string, ex string, nl &string) string {
+    esc := pcore.esc()
+    $o := esc + "[1m" + name + esc + "[0m — " + summary + *nl
+    o = o + "  Usage  : " + usage + *nl
+    if opts.len > 0 {
+        o = o + "  Options: " + expand_help_nl(&opts, nl) + *nl
+    }
+    if ex.len > 0 {
+        o = o + "  Example: " + ex + *nl
+    }
+    << o
+}
+
+pub fn format_help_overview(nl &string) string {
+    esc := pcore.esc()
+    $o := esc + "[1mxush " + pcore.PROMPT_VERSION + " — Pure-Xu Cross-Platform Modern Shell:" + esc + "[0m" + *nl
+    o = o + "  Navigation : pwd, cd [-|dir], .. / ... / Auto-CD, z [-l|-c|q], take/mkcd, pushd/popd/dirs, ls [-lahtrSnd1A]" + *nl
+    o = o + "  Find/Tree  : fd [-e/-t/-d/-H/-I/-g/-s/-a], tree [-L/-a/-d], du [-h/-s/-d], basename, dirname, realpath" + *nl
+    o = o + "  Text/JSON  : cat, grep [-EFivnclowrhH], replace/sd [-iFp1c], sort [-rnufkt], uniq [-cdui], cut, tr, tee, seq, json, sha256" + *nl
+    o = o + "  Files/Arc  : mkdir [-p], touch, rm [-rfvdt/--trash], trash [-l|-r|--empty], cp [-rv], mv [-rv], pack/unpack (zip/tar/gz)" + *nl
+    o = o + "  Scripting  : xargs [-0/-n/-I/-r], set [-euo pipefail], read [-r/-p], command [-v/-V], test / [ ] / [[ ]], break, continue" + *nl
+    o = o + "  Shell/Util : help [-a|<cmd>], date [-u] [+fmt], sleep [ms|s|m], env, export, unset, alias, unalias, history, type, which, source/., exit" + *nl
+    o = o + "  Terminal   : ui, status, version, uname, clear, notify, clip, mark, palette, box, true, false" + *nl
+    if plat.platform_is_xuos() {
+        o = o + "  XUOS Sys   : arch, df [-k], diag <1..11>, kill, killall, mount, ps, stat, sw_vers, sync, top, xapps, xu" + *nl
+    }
+    o = o + "  Operators  : |, &&, ||, ;, !, >, >>, <, 2>, 2>>, 2>&1, /dev/null, \$(...), \$((...)), \${VAR:-def}, if/elif/while/for/fn" + *nl
+    o = o + "  Tip: run 'help <command>' or '<command> --help' for detailed usage, or 'help --all' to list all builtins." + *nl
+    << o
+}
+
+pub fn lookup_builtin_help(cmd &string, nl &string) string {
+    c := *cmd
+    // Navigation & directory inspection
+    if c == "pwd" {
+        << h_doc("pwd", "Print current working directory", "pwd", "", "pwd", nl)
+    }
+    if c == "cd" {
+        << h_doc("cd", "Change working directory", "cd [- | dir]", "-   Switch to previous directory (\$OLDPWD)\n    (no args: switch to \$HOME)", "cd .. ; cd -", nl)
+    }
+    if c == "pushd" {
+        << h_doc("pushd", "Save current directory onto stack and change to dir", "pushd <dir>", "", "pushd src", nl)
+    }
+    if c == "popd" {
+        << h_doc("popd", "Pop top directory from stack and change to it", "popd", "", "popd", nl)
+    }
+    if c == "dirs" {
+        << h_doc("dirs", "Display current directory stack", "dirs", "", "dirs", nl)
+    }
+    if c == "z" {
+        << h_doc("z", "Jump to frecently visited directory", "z [-l | -c | query...]", "-l  List tracked directories sorted by score\n-c  Prune directories that no longer exist", "z prompt ; z -l", nl)
+    }
+    if c == "take" || c == "mkcd" {
+        << h_doc(c, "Create directory (including parents) and enter it", c + " <dir>", "", c + " build/out", nl)
+    }
+    if c == "ls" {
+        << h_doc("ls", "List directory contents with colorized metadata", "ls [-laAhrStnd1] [--] [path...]", "-a/--all  Show entries starting with .\n-A/--almost-all  Hide . and .. only\n-l  Long metadata listing\n-h/--human-readable  Human sizes (-h is NOT help; use --help)\n-n/--numeric-uid-gid  Long listing with numeric uid/gid\n-d/--directory  List directories themselves\n-1  One entry per line\n-r/--reverse  Reverse sort order\n-S  Sort by size  |  -t  Sort by mtime", "ls -la ; ls -lh src", nl)
+    }
+
+    // Find, tree, disk usage, and path utilities
+    if c == "fd" {
+        << h_doc("fd", "Recursively find files and directories (skips hidden and VCS dirs by default)", "fd [-e ext] [-t f|d] [-d depth] [-HIgsa] [--] [pattern] [dir]", "-e <ext>  Filter by file extension\n-t <f|d>  Filter by type (file or dir)\n-d <n>  Maximum traversal depth\n-H  Include hidden dotfiles  |  -I  Include ignored dirs\n-g  Glob pattern match  |  -s  Case-sensitive  |  -a  Absolute paths", "fd -e xu src ; fd -H -t f config", nl)
+    }
+    if c == "tree" {
+        << h_doc("tree", "Render directory hierarchy as an indented tree", "tree [-L depth] [-a] [-d] [dir]", "-L <n>  Max display depth (default 4)\n-a  Show hidden and ignored entries\n-d  List directories only", "tree -L 2 src", nl)
+    }
+    if c == "du" {
+        << h_doc("du", "Estimate file and directory disk usage", "du [-h] [-s] [-d depth] [path...]", "-h  Human-readable sizes (-h is NOT help; use --help)\n-s  Summary total only per argument\n-d <n>  Maximum report depth", "du -sh . ; du -h -d 1 src", nl)
+    }
+    if c == "basename" {
+        << h_doc("basename", "Strip directory prefix and optional suffix from path", "basename <path> [suffix]", "", "basename /a/b/app.xu .xu", nl)
+    }
+    if c == "dirname" {
+        << h_doc("dirname", "Strip last path component to return parent directory", "dirname <path>", "", "dirname /a/b/app.xu", nl)
+    }
+    if c == "realpath" {
+        << h_doc("realpath", "Resolve and normalize path(s) relative to cwd", "realpath <path...>", "", "realpath ./core/config.xu", nl)
+    }
+
+    // Text, JSON, and hashing
+    if c == "cat" {
+        << h_doc("cat", "Concatenate files or stdin to stdout", "cat [file|- ...]", "-   Read from standard input", "cat a.txt b.txt", nl)
+    }
+    if c == "head" || c == "tail" {
+        dir_lbl := pcore.sel_s(c == "head", "first", "last")
+        << h_doc(c, "Output the " + dir_lbl + " lines of files or stdin", c + " [-n N | -N] [file...]", "-n <N> / -<N>  Number of lines (default 10)", c + " -n 20 app.log", nl)
+    }
+    if c == "wc" {
+        << h_doc("wc", "Count lines, words, and bytes", "wc [-lwc] [file]", "-l  Lines only  |  -w  Words only  |  -c  Bytes only", "cat README.md | wc -l", nl)
+    }
+    if c == "grep" {
+        << h_doc("grep", "Search lines matching a regular expression or literal string", "grep [-EFivnclowrHh] [-e pattern] [--] [pattern] [path...]", "-e <pat>  Explicit pattern (may start with -)\n-E  Extended regex (default)  |  -F  Fixed literal string\n-i  Case-insensitive  |  -v  Invert match  |  -w  Whole word\n-n  Line numbers  |  -c  Count only  |  -l  Files only\n-o  Matched parts only  |  -r/-R  Recursive directory search\n-H  Always show filename  |  -h  Hide filename (-h is NOT help; use --help)", "grep -rn 'TODO' src ; grep -o '[0-9]+' file.txt", nl)
+    }
+    if c == "replace" || c == "sd" {
+        << h_doc(c, "Find and replace regex or literal text in stdin or files", c + " [-iFp1c] [--] <find> <repl> [files...]", "-i  Modify files in place\n-F/--fixed  Literal match instead of regex\n-p/--preview  Print unified-style line diff without writing\n-1  Replace first occurrence only\n-c/--ignore-case  Case-insensitive matching", c + " -p 'foo' 'bar' a.txt ; echo 'a=1' | " + c + " '([a-z]+)=([0-9]+)' '\$2:\$1'", nl)
+    }
+    if c == "sort" {
+        << h_doc("sort", "Sort lines from stdin or files", "sort [-rnuf] [-k field] [-t delim] [file...]", "-r  Reverse order  |  -n  Numeric sort\n-u  Unique output  |  -f  Case-insensitive\n-k <N>  1-based sort field  |  -t <ch>  Field delimiter", "printf '10\\n2\\n1\\n' | sort -n -u", nl)
+    }
+    if c == "uniq" {
+        << h_doc("uniq", "Filter or count adjacent duplicate lines", "uniq [-cdui] [file]", "-c  Prefix lines with count\n-d  Only repeated lines  |  -u  Only unique lines\n-i  Case-insensitive comparison", "sort names.txt | uniq -c", nl)
+    }
+    if c == "cut" {
+        << h_doc("cut", "Select fields or byte ranges from each line", "cut [-d delim] [-f list | -c list] [-s] [file]", "-d <ch>  Field delimiter (default tab)\n-f <list>  Field indices/ranges (e.g. 1,3-5)\n-c <list>  Character/byte indices/ranges\n-s  Suppress lines without delimiter", "echo 'a,b,c' | cut -d , -f 1,3", nl)
+    }
+    if c == "tr" {
+        << h_doc("tr", "Translate, squeeze, or delete characters from stdin", "tr [-ds] <set1> [set2]", "-d  Delete characters in set1\n-s  Squeeze repeated characters\n    Supports ranges (a-z) and [:lower:], [:upper:], [:digit:], [:space:]", "echo 'hello' | tr 'a-z' 'A-Z'", nl)
+    }
+    if c == "tee" {
+        << h_doc("tee", "Write stdin to file(s) while forwarding to stdout", "tee [-a] [file...]", "-a  Append instead of truncating", "echo 'ok' | tee -a run.log", nl)
+    }
+    if c == "seq" {
+        << h_doc("seq", "Print a sequence of integers", "seq [-s sep] [first [step]] <last>", "-s <sep>  Separator string (default newline)", "seq -s , 1 2 9", nl)
+    }
+    if c == "json" {
+        << h_doc("json", "Format and query JSON from stdin or a file", "json [-c|-p] [-r] [--keys|--len] [--get path | .path] [file|-]", "-p/pretty  Pretty-print (default)  |  -c/compact  Compact output\n-r  Raw unquoted string output\n--keys  List object keys  |  --len  Print length/count\n--get <path> or <.path>  Query path (supports .a[0].b, .items[].name)", "json -r .items[].name data.json", nl)
+    }
+    if c == "sha256" {
+        << h_doc("sha256", "Compute SHA-256 digest of stdin or file(s)", "sha256 [file...]", "", "printf 'abc' | sha256 ; sha256 app.bin", nl)
+    }
+
+    // Files & archives
+    if c == "mkdir" {
+        << h_doc("mkdir", "Create one or more directories", "mkdir [-p] <dir...>", "-p  Create parent directories as needed", "mkdir -p a/b/c", nl)
+    }
+    if c == "touch" {
+        << h_doc("touch", "Create empty file(s) if they do not exist", "touch <file...>", "", "touch notes.txt", nl)
+    }
+    if c == "rm" {
+        << h_doc("rm", "Remove files or directories (guards dangerous targets)", "rm [-rfvdt] [--trash] [--no-preserve-root] [--] <path...>", "-r/-R  Recursive removal  |  -f  Ignore missing/errors\n-v  Verbose output  |  -d  Remove empty directory\n-t/--trash  Move to xush trash instead of deleting\n--no-preserve-root  Override root/home/cwd guard", "rm --trash old.log ; rm -rf build/tmp", nl)
+    }
+    if c == "trash" {
+        << h_doc("trash", "Move items to recoverable xush trash, list, restore, or empty", "trash [-l|--list] | [-r|--restore <id|name|path>] | [--empty] | <path...>", "-l/--list  List trashed items\n-r/--restore <q>  Restore matching item to original path\n--empty  Permanently empty trash", "trash old.txt ; trash --list ; trash --restore old.txt", nl)
+    }
+    if c == "cp" {
+        << h_doc("cp", "Copy files or directories", "cp [-rv] [--] <src...> <dst>", "-r/-R  Copy directories recursively\n-v  Verbose output", "cp -r pkg pkg_backup", nl)
+    }
+    if c == "mv" {
+        << h_doc("mv", "Move or rename files and directories", "mv [-rv] [--] <src...> <dst>", "-r/-R  Allow recursive directory move\n-v  Verbose output", "mv a.txt b.txt", nl)
+    }
+    if c == "pack" {
+        << h_doc("pack", "Create zip, tar, tar.gz/tgz, or single-file gz archive", "pack <out.(zip|tar|tar.gz|tgz|gz)> <files...>", "", "pack bundle.tar.gz src README.md", nl)
+    }
+    if c == "unpack" {
+        << h_doc("unpack", "List or extract archive with Zip-Slip path protection", "unpack [-d dir] [-l|--list] <archive>", "-d <dir>  Destination directory (default .)\n-l/--list  List entries without extracting", "unpack -l bundle.zip ; unpack -d out bundle.tar.gz", nl)
+    }
+
+    // Scripting & control flow
+    if c == "xargs" {
+        << h_doc("xargs", "Build and execute command lines safely from stdin items", "xargs [-0] [-r|--no-run-if-empty] [-n N] [-I repl] [--] [cmd [args...]]", "-0  Split input on NUL bytes instead of lines\n-r/--no-run-if-empty  Skip execution when stdin is empty\n-n <N>  Max arguments per invocation\n-I <repl>  Replace token per input line (space-safe)", "printf 'a b\\nc d\\n' | xargs -I {} echo '[{}]'", nl)
+    }
+    if c == "set" {
+        << h_doc("set", "Print variables, set shell options, or replace positional args", "set [(-|+)eu] [(-|+)o errexit|nounset|pipefail] [-- args...]", "-e/+e  Enable/disable errexit\n-u/+u  Enable/disable nounset\n-o/+o <opt>  Enable/disable errexit, nounset, or pipefail\n-- <args...>  Replace positional parameters \$1..\$N", "set -euo pipefail ; set +u", nl)
+    }
+    if c == "read" {
+        << h_doc("read", "Read one line from stdin or piped loop into variable(s)", "read [-r] [-p prompt] [var...]", "-r  Raw read (default behavior)\n-p <prompt>  Accepted prompt flag (no TTY echo)\n    Defaults to REPLY when no variable name is given", "printf 'a b\\n' | while read -r k v; do echo \"\$k=\$v\"; done", nl)
+    }
+    if c == "command" {
+        << h_doc("command", "Execute command bypassing functions/aliases, or inspect lookup", "command [-v|-V] <cmd> [args...]", "-v/-V  Print command resolution without executing", "command -v grep ; command echo --help", nl)
+    }
+    if c == "test" || c == "[" {
+        << h_doc(c, "Evaluate conditional expression (returns 0 true, 1 false)", c + " <expr>" + pcore.sel_s(c == "[", " ]", ""), "Strings: -z, -n, =, ==, !=  |  Files: -e, -d, -f, -s\nIntegers: -eq, -ne, -lt, -le, -gt, -ge  |  Logic: !, -a, -o\n    Note: invoke via 'help " + c + "' (--help/-h are evaluated as strings)", c + " -f README.md -a 2 -lt 5" + pcore.sel_s(c == "[", " ]", ""), nl)
+    }
+    if c == "[[" {
+        << h_doc("[[", "Extended conditional with glob ==, regex =~, &&, ||, and ( )", "[[ <expr> ]]", "Strings: -z, -n, =, == (glob), !=, =~ (RE2), <, >\nFiles: -e, -d, -f, -s, -L/-h, -r, -w, -x\nIntegers: -eq, -ne, -lt, -le, -gt, -ge  |  Logic: !, &&, ||, ( )\n    Note: invoke via 'help [[' (--help/-h are evaluated as strings)", "[[ foo.xu == *.xu && 42 =~ ^[0-9]+$ ]]", nl)
+    }
+    if c == "break" {
+        << h_doc("break", "Exit the innermost while or for loop", "break", "", "while true; do break; done", nl)
+    }
+    if c == "continue" {
+        << h_doc("continue", "Skip to the next iteration of the innermost loop", "continue", "", "for i in 1 2 3; do continue; done", nl)
+    }
+
+    // Shell environment, help, and utilities
+    if c == "help" {
+        << h_doc("help", "Display xush overview or detailed builtin documentation", "help [-a|--all] [command...]", "-a/--all  List all builtins with one-line summaries", "help ; help grep ; help --all", nl)
+    }
+    if c == "echo" {
+        << h_doc("echo", "Print arguments separated by spaces", "echo [-neE] [args...]", "-n  Omit trailing newline  |  -e  Interpret escapes  |  -E  Disable escapes\n    Note: invoke via 'help echo' (--help/-h are printed literally)", "echo -n 'hello\\n' ; echo -e 'a\\tb'", nl)
+    }
+    if c == "printf" {
+        << h_doc("printf", "Format and print text with escape decoding", "printf <format> [args...]", "Supports %s, %d, %%, \\n, \\r, \\t, \\e, \\a, \\\\", "printf '%s=%d\\n' count 3", nl)
+    }
+    if c == "env" {
+        << h_doc("env", "Print shell environment variables", "env", "", "env | grep PROMPT", nl)
+    }
+    if c == "export" {
+        << h_doc("export", "List exported variables or set KEY=VALUE", "export [KEY=VALUE ...]", "", "export MODE=release", nl)
+    }
+    if c == "unset" {
+        << h_doc("unset", "Remove shell variable(s)", "unset <NAME...>", "", "unset MODE", nl)
+    }
+    if c == "alias" {
+        << h_doc("alias", "List aliases or define NAME=VALUE", "alias [NAME=VALUE ...]", "", "alias gs='git status'", nl)
+    }
+    if c == "unalias" {
+        << h_doc("unalias", "Remove defined alias(es)", "unalias <NAME...>", "", "unalias gs", nl)
+    }
+    if c == "history" {
+        << h_doc("history", "Show recent commands or filter history by substring", "history [N | query]", "<N>  Show last N commands\n<query>  Case-insensitive substring filter", "history 10 ; history git", nl)
+    }
+    if c == "type" || c == "which" {
+        << h_doc(c, "Describe how command name(s) resolve (alias/func/builtin/PATH)", c + " <name...>", "", c + " ll grep", nl)
+    }
+    if c == "source" || c == "." {
+        << h_doc(c, "Execute script file in the current shell environment", c + " <script>", "", c + " ~/.xushrc", nl)
+    }
+    if c == "date" {
+        << h_doc("date", "Display current local or UTC date and time", "date [-u|--utc] [+format]", "-u/--utc  Format in UTC\n+<fmt>  Supports %Y %m %d %H %M %S %F %T %Z %s %%", "date -u +%Y-%m-%d", nl)
+    }
+    if c == "sleep" {
+        << h_doc("sleep", "Pause execution for the specified duration", "sleep <duration>[ms|s|m]", "Suffixes: ms (milliseconds), s (seconds, default), m (minutes)", "sleep 50ms ; sleep 1.5s", nl)
+    }
+    if c == "exit" {
+        << h_doc("exit", "Exit the shell session with optional status code", "exit [code]", "", "exit 0", nl)
+    }
+
+    // Terminal & status builtins
+    if c == "ui" {
+        ui_args := ["ui", "help"]
+        << eval_ui_builtin(&ui_args, nl).stdout_s
+    }
+    if c == "status" {
+        << h_doc("status", "Show Prompt version, platform, GPU backend, cwd, and command count", "status", "", "status", nl)
+    }
+    if c == "version" {
+        << h_doc("version", "Print xush version and Prompt bundle identifier", "version", "", "version", nl)
+    }
+    if c == "uname" {
+        << h_doc("uname", "Print Prompt platform, GPU backend, and Xu toolchain version", "uname", "", "uname", nl)
+    }
+    if c == "clear" {
+        << h_doc("clear", "Clear terminal screen and move cursor home", "clear", "", "clear", nl)
+    }
+    if c == "notify" {
+        << h_doc("notify", "Emit desktop notification via OSC 777", "notify [title] <body>", "", "notify Build 'Done cleanly'", nl)
+    }
+    if c == "clip" {
+        << h_doc("clip", "Copy text or stdin to clipboard via OSC 52", "clip [text...]", "", "pwd | clip", nl)
+    }
+    if c == "mark" {
+        << h_doc("mark", "Insert a semantic scrollback mark via OSC 1337", "mark", "", "mark", nl)
+    }
+    if c == "palette" {
+        << h_doc("palette", "Render ANSI 16, TrueColor ramp, and curly underline demo", "palette", "", "palette", nl)
+    }
+    if c == "box" {
+        << h_doc("box", "Render VT100 DEC Special Graphics box-drawing demo", "box", "", "box", nl)
+    }
+    if c == "true" {
+        << h_doc("true", "Return exit status 0 (success)", "true", "", "true && echo ok", nl)
+    }
+    if c == "false" {
+        << h_doc("false", "Return exit status 1 (failure)", "false", "", "false || echo fallback", nl)
+    }
+
+    // XUOS-only native builtins
+    if plat.platform_is_xuos() {
+        if c == "arch" {
+            << h_doc("arch", "Print XUOS target CPU architecture", "arch", "", "arch", nl)
+        }
+        if c == "df" {
+            << h_doc("df", "Show XUFS/FAT32/ext2 filesystem usage and cache counters", "df [-k]", "-k  Report sizes in 1K blocks (-h is NOT help; use --help)", "df ; df -k", nl)
+        }
+        if c == "diag" {
+            << h_doc("diag", "Run XUOS kernel diagnostic suite by ID", "diag <1..11>", "", "diag 1", nl)
+        }
+        if c == "kill" {
+            << h_doc("kill", "Terminate a XUOS application task by PID", "kill [-9|-15|-s SIG] <pid...>", "-9/-15/-s <sig>  Optional signal token", "kill 124", nl)
+        }
+        if c == "killall" {
+            << h_doc("killall", "Terminate a XUOS application task by name", "killall <folio|prompt|forge|monitor|preferences|horizon>", "", "killall forge", nl)
+        }
+        if c == "mount" {
+            << h_doc("mount", "List mounted XUOS filesystems and storage backends", "mount", "", "mount", nl)
+        }
+        if c == "ps" {
+            << h_doc("ps", "List active XUOS processes and memory usage", "ps", "", "ps", nl)
+        }
+        if c == "stat" {
+            << h_doc("stat", "Print raw XUOS kernel and machine telemetry", "stat", "", "stat", nl)
+        }
+        if c == "sw_vers" {
+            << h_doc("sw_vers", "Print XUOS Studio product and Prompt version", "sw_vers", "", "sw_vers", nl)
+        }
+        if c == "sync" {
+            << h_doc("sync", "Flush VFS write-back block cache to storage", "sync", "", "sync", nl)
+        }
+        if c == "top" {
+            << h_doc("top", "Show XUOS telemetry header and active process table", "top", "", "top", nl)
+        }
+        if c == "xapps" {
+            << h_doc("xapps", "List installed XUOS apps, capabilities, and deny counters", "xapps", "", "xapps", nl)
+        }
+        if c == "xu" {
+            << h_doc("xu", "Invoke on-device Xu compiler toolchain", "xu <build|run|test|check|version|targets|help> [args...]", "help/-h/--help  Show toolchain usage", "xu version ; xu targets", nl)
+        }
+    }
+    << ""
+}
+
+fn extract_one_line_summary(cmd &string) string {
+    if *cmd == "ui" {
+        << "Live Prompt UI customizer (theme, profile, font, opacity, colors, hotkey)"
+    }
+    lf := "\n"
+    doc := lookup_builtin_help(cmd, &lf)
+    if doc.len == 0 { << "" }
+    sep := " — "
+    sp := pcore.index_of(&doc, sep + "", 0)
+    if sp < 0 { << "" }
+    start := sp + sep.len
+    nl_pos := pcore.index_of_byte(&doc, 10, start)
+    if nl_pos < 0 { << doc[start : doc.len] }
+    << doc[start:nl_pos]
+}
+
+fn builtin_opt_takes_value(cmd &string, opt &string) bool {
+    c := *cmd
+    o := *opt
+    if c == "grep" { << o == "-e" }
+    if c == "fd" { << o == "-e" || o == "-t" || o == "-d" }
+    if c == "tree" { << o == "-L" }
+    if c == "du" { << o == "-d" }
+    if c == "sort" { << o == "-k" || o == "-t" }
+    if c == "cut" { << o == "-d" || o == "-f" || o == "-c" }
+    if c == "head" || c == "tail" { << o == "-n" }
+    if c == "seq" { << o == "-s" }
+    if c == "json" { << o == "--get" }
+    if c == "unpack" { << o == "-d" }
+    if c == "trash" { << o == "-r" || o == "--restore" }
+    if c == "read" { << o == "-p" }
+    if c == "set" { << o == "-o" || o == "+o" }
+    if c == "kill" { << o == "-s" }
+    << false
+}
+
+fn is_leading_opts_only_builtin(cmd &string) bool {
+    c := *cmd
+    << c == "replace" || c == "sd" || c == "tr" || c == "notify" || c == "clip" ||
+       c == "basename" || c == "dirname" || c == "realpath" ||
+       c == "alias" || c == "unalias" || c == "export" || c == "unset" ||
+       c == "cd" || c == "pushd" || c == "source" || c == "." ||
+       c == "take" || c == "mkcd" || c == "z" || c == "pack" ||
+       c == "sleep" || c == "history" || c == "type" || c == "which" ||
+       c == "kill" || c == "killall" || c == "diag" || c == "exit"
+}
+
+pub fn builtin_wants_help(cmd &string, words &[]string) bool {
+    if words.len < 2 || *cmd == "help" { << false }
+    c := *cmd
+    if c == "echo" || c == "test" || c == "[" || c == "[[" { << false }
+    if c == "printf" || c == "true" || c == "false" {
+        << words.len == 2 && words[1] == "--help"
+    }
+    if c == "ui" || c == "xu" {
+        w1 := words[1]
+        << w1 == "help" || w1 == "--help" || w1 == "-h"
+    }
+    if c == "xargs" {
+        $i := 1
+        while i < words.len {
+            w := words[i]
+            if w == "--" { << false }
+            if w == "--help" || w == "-h" { << true }
+            if (w == "-n" || w == "-I") && i + 1 < words.len {
+                i += 2
+                ->
+            }
+            if w == "-0" || w == "-r" || w == "--no-run-if-empty" {
+                i += 1
+                ->
+            }
+            << false
+        }
+        << false
+    }
+    if c == "command" {
+        $i := 1
+        while i < words.len {
+            w := words[i]
+            if w == "--" { << false }
+            if w == "--help" || w == "-h" { << true }
+            if w == "-v" || w == "-V" {
+                i += 1
+                ->
+            }
+            << false
+        }
+        << false
+    }
+    allow_short_h := c != "ls" && c != "du" && c != "grep" && c != "df"
+    leading_only := is_leading_opts_only_builtin(cmd)
+    $i := 1
+    while i < words.len {
+        w := words[i]
+        if w == "--" { << false }
+        if w == "--help" || (allow_short_h && w == "-h") { << true }
+        if builtin_opt_takes_value(cmd, &w) && i + 1 < words.len {
+            i += 2
+            ->
+        }
+        if leading_only && !pcore.starts_with(&w, "-") { << false }
+        i += 1
+    }
+    << false
+}
+
+fn first_word_of(s &string) string {
+    $i := 0
+    while i < s.len && (((*s)[i] & 255) == 32 || ((*s)[i] & 255) == 9) { i += 1 }
+    st := i
+    while i < s.len && ((*s)[i] & 255) != 32 && ((*s)[i] & 255) != 9 { i += 1 }
+    << (*s)[st:i]
+}
+
+pub fn (e &ShellEnv) exec_help_builtin(words &[]string, nl &string) StageExecOut {
+    if words.len == 1 {
+        << StageExecOut{stdout_s: format_help_overview(nl), stderr_s: "", exit_code: 0, should_exit: false}
+    }
+    if words.len == 2 && (words[1] == "--help" || words[1] == "-h") {
+        topic := "help"
+        << StageExecOut{stdout_s: lookup_builtin_help(&topic, nl), stderr_s: "", exit_code: 0, should_exit: false}
+    }
+    if words.len == 2 && (words[1] == "-a" || words[1] == "--all") {
+        names := shell_builtin_names()
+        $out := "xush " + pcore.PROMPT_VERSION + " builtins (" + str(names.len) + "):" + *nl
+        for i in 0:names.len {
+            nm := names[i]
+            sum := extract_one_line_summary(&nm)
+            $pad := nm + ""
+            while pad.len < 10 { pad.push_byte(32) }
+            out = out + "  " + pad + "  " + sum + *nl
+        }
+        << StageExecOut{stdout_s: out, stderr_s: "", exit_code: 0, should_exit: false}
+    }
+    $out := ""
+    $err := ""
+    $ec := 0
+    $emitted := 0
+    for i in 1:words.len {
+        topic := words[i]
+        if topic == "--" { -> }
+        doc := lookup_builtin_help(&topic, nl)
+        if doc.len > 0 {
+            if emitted > 0 { out = out + *nl }
+            out = out + doc
+            emitted += 1
+            ->
+        }
+        al := e.get_alias(&topic)
+        if al.len > 0 {
+            if emitted > 0 { out = out + *nl }
+            out = out + topic + " is aliased to '" + al + "'" + *nl
+            fw := first_word_of(&al)
+            if fw.len > 0 {
+                al_doc := lookup_builtin_help(&fw, nl)
+                if al_doc.len > 0 { out = out + al_doc }
+            }
+            emitted += 1
+            ->
+        }
+        if e.find_func(&topic) >= 0 {
+            if emitted > 0 { out = out + *nl }
+            out = out + topic + " is a shell function" + *nl
+            emitted += 1
+            ->
+        }
+        $cands := shell_builtin_names()
+        for ai in 0:e.alias_keys.len { cands.push(e.alias_keys[ai] + "") }
+        for fi in 0:e.func_names.len { cands.push(e.func_names[fi] + "") }
+        sug := suggest_closest_match(&topic, &cands)
+        $hint := ""
+        if sug.len > 0 { hint = " (did you mean: " + sug + "?)" }
+        err = err + "help: no help topic for '" + topic + "'" + hint + *nl
+        ec = 1
+    }
+    if emitted == 0 && err.len == 0 {
+        << StageExecOut{stdout_s: format_help_overview(nl), stderr_s: "", exit_code: 0, should_exit: false}
+    }
+    << StageExecOut{stdout_s: out, stderr_s: err, exit_code: ec, should_exit: false}
+}

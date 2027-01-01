@@ -136,7 +136,51 @@ fn read_bundled_config(name &string) string {
     << try_read(c2, "")
 }
 
+fn apply_system_xun_defaults(cfg $&pcore.PromptConfig, raw &string) {
+    if raw.len == 0 { << }
+    lines := strings.split(raw, "\n")
+    for i in 0:lines.len {
+        ln := strings.trim_space(&lines[i])
+        if ln.len == 0 || pcore.starts_with(&ln, "#") { -> }
+        $sep := -1
+        for j in 0:ln.len {
+            c := ln[j] & 255
+            if c == 58 || c == 61 {
+                sep = j
+                <-
+            }
+        }
+        if sep <= 0 { -> }
+        kr := ln[0:sep]
+        vr := ln[sep + 1 : ln.len]
+        k := pcore.to_lower_ascii(&strings.trim_space(&kr))
+        $v := strings.trim_space(&vr)
+        if pcore.starts_with(&v, "!b ") { v = strings.trim_space(&v[3:v.len]) }
+        if v.len >= 2 && (v[0] & 255) == 34 && (v[v.len - 1] & 255) == 34 { v = v[1 : v.len - 1] }
+        vl := pcore.to_lower_ascii(&v)
+        if k == "theme" {
+            if vl == "light" { cfg.theme_name = "paper-light" }
+            else if vl == "dark" { cfg.theme_name = "obsidian-dark" }
+        } else if k == "font_size" {
+            cfg.font_size = pcore.clamp_i(pcore.parse_int_def(&v, cfg.font_size), 10, 36)
+        } else if k == "locale" && v.len > 0 && !cfg.locale_explicit {
+            cfg.locale_tag = v
+            cfg.locale_explicit = true
+        }
+    }
+}
+
+fn load_system_xun_raw() string {
+    if xu_target_os() == PLAT_XUOS {
+        rt := try_read("/tmp/xu/system.xun", "")
+        if rt.len > 0 { << rt }
+        << try_read("/etc/xu/system.xun", "")
+    }
+    << try_read(platform_system_config_path(), "")
+}
+
 pub fn platform_load_config_at(explicit_path string) pcore.PromptConfig {
+    sys_raw := load_system_xun_raw()
     $exp := strings.trim_space(&explicit_path)
     if exp.len == 0 && xu_target_os() != PLAT_XUOS {
         exp = strings.trim_space(&os.getenv("PROMPT_CONFIG_FILE"))
@@ -168,6 +212,9 @@ pub fn platform_load_config_at(explicit_path string) pcore.PromptConfig {
         }
     }
     $cfg := pcore.parse_config_xun(&raw)
+    if raw.len == 0 {
+        apply_system_xun_defaults($&cfg, &sys_raw)
+    }
     cfg.config_path = chosen_path
     if xu_target_os() != PLAT_XUOS {
         if cfg.update_mirror.len == 0 {

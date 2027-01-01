@@ -131,7 +131,7 @@ fn eval_test_builtin(cwd &string, args &[]string) int {
 fn eval_ui_builtin(words &[]string, nl &string) StageExecOut {
     esc := pcore.esc()
     bel := pcore.bel()
-    if words.len < 2 || words[1] == "help" {
+    if words.len < 2 || words[1] == "help" || words[1] == "--help" || words[1] == "-h" {
         tnames := pcore.builtin_theme_names()
         $tlist := ""
         for ti in 0:tnames.len {
@@ -240,6 +240,15 @@ fn eval_ui_builtin(words &[]string, nl &string) StageExecOut {
 }
 
 pub fn (e $&ShellEnv) exec_builtin(words &[]string, stdin_s &string, nl &string) StageExecOut {
+    if words.len > 0 && words[0] == "help" {
+        << e.exec_help_builtin(words, nl)
+    }
+    if words.len > 0 && builtin_wants_help(&words[0], words) {
+        hdoc := lookup_builtin_help(&words[0], nl)
+        if hdoc.len > 0 {
+            << StageExecOut{stdout_s: hdoc, stderr_s: "", exit_code: 0, should_exit: false}
+        }
+    }
     if plat.platform_is_xuos() {
         $xu_handled := false
         xu_out := e.try_exec_xuos_builtin(words, nl, $&xu_handled)
@@ -265,17 +274,6 @@ pub fn (e $&ShellEnv) exec_builtin(words &[]string, stdin_s &string, nl &string)
     esc := pcore.esc()
     bel := pcore.bel()
 
-    if cmd == "help" {
-        $o := esc + "[1mxush " + pcore.PROMPT_VERSION + " — Pure-Xu Cross-Platform Modern Shell:" + esc + "[0m" + *nl
-        o = o + "  Navigation : pwd, cd [-|dir], .. / ... / Auto-CD, z [-l|-c|q], take/mkcd, pushd/popd/dirs, ls [-lahtrS]" + *nl
-        o = o + "  Find/Tree  : fd [-e/-t/-d/-H/-I/-g], tree [-L/-a/-d], du [-h/-s/-d], basename, dirname, realpath" + *nl
-        o = o + "  Text/JSON  : cat, grep [-EFivnclowrH], replace/sd [-iFp1c], sort [-rnufk], uniq [-cdui], cut, tr, tee, seq, json, sha256" + *nl
-        o = o + "  Files/Arc  : mkdir [-p], touch, rm [-rfvdt/--trash], trash [-l|-r|--empty], cp [-rv], mv [-v], pack/unpack (zip/tar/gz)" + *nl
-        o = o + "  Scripting  : xargs [-0/-n/-I/-r], set [-euo pipefail], read [-r], command [-v], test / [ ] / [[ ]], break, continue" + *nl
-        o = o + "  Shell/Util : date [-u] [+fmt], sleep [ms|s|m], env, export, unset, alias, history, type, which, source, ui, exit" + *nl
-        o = o + "  Operators  : |, &&, ||, ;, >, >>, <, 2>, 2>&1, /dev/null, \$(...), \$((...)), \${VAR:-def}, if/elif/while/for/fn" + *nl
-        << StageExecOut{stdout_s: o, stderr_s: "", exit_code: 0, should_exit: false}
-    }
     if cmd == "ui" { << eval_ui_builtin(words, nl) }
     if cmd == "version" {
         << StageExecOut{stdout_s: "xush " + pcore.PROMPT_VERSION + " (" + pcore.PROMPT_BUNDLE_ID + ")" + *nl, stderr_s: "", exit_code: 0, should_exit: false}

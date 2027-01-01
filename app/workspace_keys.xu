@@ -12,6 +12,11 @@ fn (a $&PromptApp) handle_modal_key_down(key int, mods int, is_mac bool, has_shi
         << cancel_tab_drag(a)
     }
 
+    if a.about_modal_mode > 0 {
+        if key == 27 { a.close_about_modal() }
+        << true
+    }
+
     if a.paste_dlg_open {
         if key == 13 { a.commit_paste_dialog(false) }
         else if key == 9 { a.commit_paste_dialog(true) }

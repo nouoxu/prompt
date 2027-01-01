@@ -22,3 +22,23 @@ pub fn platform_load_logo_image() AppLogoImage {
     }
     << AppLogoImage{width: w, height: h, rgba: pix}
 }
+
+pub fn platform_load_sponsor_qr_image() AppLogoImage {
+    p := platform_find_asset("sponsor_qr.png")
+    raw := try_read(p, "")
+    if raw.len < 24 { << app_logo_empty() }
+    img := png.decode_rgba8_string(&raw) >>> (err) {
+        _ := err
+        << app_logo_empty()
+    }
+    w := img.rect.max.x - img.rect.min.x
+    h := img.rect.max.y - img.rect.min.y
+    need := w * h * 4
+    if w <= 0 || h <= 0 || img.pix.len < need { << app_logo_empty() }
+    $pix := []u8{}
+    pix.resize_zero(need)
+    for i in 0:need {
+        pix[i] = img.pix[i]
+    }
+    << AppLogoImage{width: w, height: h, rgba: pix}
+}

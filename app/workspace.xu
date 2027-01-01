@@ -41,6 +41,9 @@ pub struct PromptApp {
     pub window_maximized bool
     pub win_ctrl_policy plat.WindowControlPolicy
     pub logo_img plat.AppLogoImage
+    pub about_modal_mode int
+    pub sponsor_img plat.AppLogoImage
+    pub sponsor_loaded bool
     pub window_focused bool
     pub prefs_open bool
     pub prefs_tab int
@@ -139,6 +142,9 @@ pub fn app_new(w int, h int, cfg pcore.PromptConfig, initial_cwd string) PromptA
         window_maximized: false,
         win_ctrl_policy: plat.platform_win_ctrl_policy(),
         logo_img: plat.platform_load_logo_image(),
+        about_modal_mode: 0,
+        sponsor_img: plat.app_logo_empty(),
+        sponsor_loaded: false,
         window_focused: true,
         prefs_open: false,
         prefs_tab: 0,

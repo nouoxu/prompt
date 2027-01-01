@@ -264,8 +264,9 @@ fn test_ui_customization_and_workspace(s $&TestSuite) {
     // Custom font path loading & translucent background opacity pixel alpha check
     if plat.platform_is_hosted() {
         $f_def := prend.font_context_new(14, false)
-        $f_cus := prend.font_context_new_with_family("assets/font.ttf", 14, false)
-        s.check(f_cus.custom_font_loaded, "custom font file assets/font.ttf loaded into FontContext")
+        font_p := plat.platform_find_asset("font.ttf")
+        $f_cus := prend.font_context_new_with_family(font_p + "", 14, false)
+        s.check(f_cus.custom_font_loaded, "custom font file font.ttf loaded into FontContext")
         $cfg_solid := pcore.config_default()
         $cfg_trans := pcore.config_default()
         cfg_trans.background_opacity_pct = 75
@@ -285,7 +286,7 @@ fn test_ui_customization_and_workspace(s $&TestSuite) {
         ht := r_t.pixel_sample_hash()
         s.check(alpha_mid < 255 && alpha_mid >= 180 && hs != ht, "background_opacity_pct=75 produced real translucent alpha channel")
         $r_f := plat.sw_raster_new(640, 400)
-        a_s.cfg.font_family = "assets/font.ttf"
+        a_s.cfg.font_family = font_p
         a_s.needs_full_redraw = true
         a_s.render($&r_f, $&f_cus)
         s.check(r_f.pixel_sample_hash() != r_s.pixel_sample_hash(), "custom font_family changed rendered terminal raster")

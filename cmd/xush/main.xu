@@ -19,7 +19,8 @@ fn print_xush_help() {
     println("xush " + pcore.PROMPT_VERSION + " — Pure-Xu Interactive Shell & Pipeline Engine (" + pcore.PROMPT_BUNDLE_ID + ")")
     println("Usage:")
     println("  xush --version             Print version")
-    println("  xush --help                Print this help")
+    println("  xush --help | -h           Print this help")
+    println("  xush help [command...]     Show builtin overview or detailed help for command(s)")
     println("  xush -c \"<script>\"         Execute pipeline/script string and exit")
     println("  xush <script.xush> [args]  Execute script file with positional \$1..\$9")
 }
@@ -36,6 +37,28 @@ fn main() {
         }
         if a == "--help" || a == "-h" {
             print_xush_help()
+            <<
+        }
+        if a == "help" {
+            if i + 1 >= args.len {
+                print_xush_help()
+                println("")
+                res := env.eval_line(&"help", false)
+                emit_out(&res.output)
+                <<
+            }
+            $hwords := ["help"]
+            for hi in (i + 1):args.len {
+                hwords.push(args[hi] + "")
+            }
+            empty_in := ""
+            lf := "\n"
+            hres := env.exec_builtin(&hwords, &empty_in, &lf)
+            emit_out(&hres.stderr_s)
+            emit_out(&hres.stdout_s)
+            if hres.exit_code != 0 {
+                <<< hres.exit_code
+            }
             <<
         }
         if a == "-c" && i + 1 < args.len {

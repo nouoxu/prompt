@@ -45,6 +45,9 @@ pub struct PrefsUpdateHost {
     pub btn_mirror_apply int
     pub sw_auto_check int
     pub btn_copy_cli int
+    pub btn_about int
+    pub btn_sponsor int
+    pub btn_store int
 }
 
 pub fn update_ui_state_new(cfg &pcore.PromptConfig) UpdateUiState {
@@ -76,7 +79,10 @@ pub fn prefs_update_host_empty() PrefsUpdateHost {
         inp_mirror: 0,
         btn_mirror_apply: 0,
         sw_auto_check: 0,
-        btn_copy_cli: 0
+        btn_copy_cli: 0,
+        btn_about: 0,
+        btn_sponsor: 0,
+        btn_store: 0
     }
 }
 
@@ -242,20 +248,20 @@ pub fn prefs_build_tab5(s $&widgets.Screen, h $&PrefsWidgetHost, app &PromptApp,
     // Card 1: Current version, status, actions
     c1 := w_card(s)
     prend.patch_group_card(s, c1, th)
-    w_place(s, c1, ug, 20.0, 92.0, iw, 184.0)
+    w_place(s, c1, ug, 20.0, 92.0, iw, 166.0)
 
-    _ := w_label(s, ug, pi18n.tr(loc, "upd_title"), 11.5, true, 600, th.muted_rgb, 0.0, 36.0, 102.0, iw - 230.0, 20.0)
+    _ := w_label(s, ug, pi18n.tr(loc, "upd_title"), 11.5, true, 600, th.muted_rgb, 0.0, 36.0, 100.0, iw - 230.0, 20.0)
     u.bdg_mode = w_badge(s, plat.updater_current_target_triple())
     prend.patch_badge_accent(s, u.bdg_mode, th, false)
-    w_place(s, u.bdg_mode, ug, fw - 196.0, 100.0, 160.0, 24.0)
+    w_place(s, u.bdg_mode, ug, fw - 196.0, 98.0, 160.0, 24.0)
 
-    u.lbl_cur_ver = w_label(s, ug, "Prompt v" + pcore.PROMPT_VERSION, 18.0, false, 700, th.fg_rgb, 0.0, 36.0, 130.0, 320.0, 30.0)
+    u.lbl_cur_ver = w_label(s, ug, "Prompt v" + pcore.PROMPT_VERSION, 18.0, false, 700, th.fg_rgb, 0.0, 36.0, 126.0, 320.0, 28.0)
     u.bdg_status = w_badge(s, upd_badge_label(loc, app.upd.state))
     prend.patch_badge_accent(s, u.bdg_status, th, app.upd.state == UPD_UI_AVAILABLE)
-    w_place(s, u.bdg_status, ug, fw - 126.0, 133.0, 90.0, 24.0)
+    w_place(s, u.bdg_status, ug, fw - 126.0, 128.0, 90.0, 24.0)
 
-    u.lbl_status = w_label(s, ug, upd_status_label(loc, app.upd.state), 12.5, false, 500, th.fg_rgb, 0.0, 36.0, 168.0, iw - 32.0, 24.0)
-    u.lbl_detail = w_label(s, ug, "", 11.0, true, 400, th.muted_rgb, 0.0, 36.0, 194.0, iw - 32.0, 20.0)
+    u.lbl_status = w_label(s, ug, upd_status_label(loc, app.upd.state), 12.5, false, 500, th.fg_rgb, 0.0, 36.0, 160.0, iw - 32.0, 22.0)
+    u.lbl_detail = w_label(s, ug, "", 11.0, true, 400, th.muted_rgb, 0.0, 36.0, 184.0, iw - 32.0, 20.0)
 
     bw := (iw - 52.0) / 3.0
     u.btn_check = w_vbtn(s, draw.ICON_REFRESH, pi18n.tr(loc, "upd_check"))
@@ -263,54 +269,78 @@ pub fn prefs_build_tab5(s $&widgets.Screen, h $&PrefsWidgetHost, app &PromptApp,
         _ := e.msg()
         <<
     }
-    w_place(s, u.btn_check, ug, 36.0, 228.0, bw, 32.0)
+    w_place(s, u.btn_check, ug, 36.0, 214.0, bw, 32.0)
 
     u.btn_install = w_vbtn(s, draw.ICON_DOWNLOAD, pi18n.tr(loc, "upd_install"))
     s.set_button_variant(u.btn_install, widgets.BUTTON_OUTLINE) >>> (e) {
         _ := e.msg()
         <<
     }
-    w_place(s, u.btn_install, ug, 36.0 + bw + 10.0, 228.0, bw, 32.0)
+    w_place(s, u.btn_install, ug, 36.0 + bw + 10.0, 214.0, bw, 32.0)
 
     u.btn_rollback = w_vbtn(s, draw.ICON_REFRESH, pi18n.tr(loc, "upd_rollback"))
     s.set_button_variant(u.btn_rollback, widgets.BUTTON_OUTLINE) >>> (e) {
         _ := e.msg()
         <<
     }
-    w_place(s, u.btn_rollback, ug, 36.0 + (bw + 10.0) * 2.0, 228.0, bw, 32.0)
+    w_place(s, u.btn_rollback, ug, 36.0 + (bw + 10.0) * 2.0, 214.0, bw, 32.0)
 
     // Card 2: Mirror & auto-check
     c2 := w_card(s)
     prend.patch_group_card(s, c2, th)
-    w_place(s, c2, ug, 20.0, 288.0, iw, 114.0)
+    w_place(s, c2, ug, 20.0, 266.0, iw, 102.0)
 
-    _ := w_label(s, ug, pi18n.tr(loc, "upd_mirror_lbl"), 11.5, true, 600, th.muted_rgb, 0.0, 36.0, 298.0, iw - 32.0, 20.0)
+    _ := w_label(s, ug, pi18n.tr(loc, "upd_mirror_lbl"), 11.5, true, 600, th.muted_rgb, 0.0, 36.0, 274.0, iw - 32.0, 18.0)
     u.inp_mirror = w_input(s, app.upd.mirror_buf + "")
-    w_place(s, u.inp_mirror, ug, 36.0, 324.0, iw - 186.0, 30.0)
+    w_place(s, u.inp_mirror, ug, 36.0, 298.0, iw - 186.0, 30.0)
 
     u.btn_mirror_apply = w_vbtn(s, draw.ICON_CHECK, pi18n.tr(loc, "upd_mirror_apply"))
     s.set_button_variant(u.btn_mirror_apply, widgets.BUTTON_SECONDARY) >>> (e) {
         _ := e.msg()
         <<
     }
-    w_place(s, u.btn_mirror_apply, ug, fw - 170.0, 324.0, 134.0, 30.0)
+    w_place(s, u.btn_mirror_apply, ug, fw - 170.0, 298.0, 134.0, 30.0)
 
     u.sw_auto_check = w_switch(s, pi18n.tr(loc, "upd_auto_check"), app.cfg.auto_check_updates)
-    w_place(s, u.sw_auto_check, ug, 36.0, 364.0, 360.0, 28.0)
+    w_place(s, u.sw_auto_check, ug, 36.0, 334.0, 360.0, 28.0)
 
     // Card 3: CLI helper
     c3 := w_card(s)
     prend.patch_group_card(s, c3, th)
-    w_place(s, c3, ug, 20.0, 414.0, iw, 74.0)
+    w_place(s, c3, ug, 20.0, 376.0, iw, 54.0)
 
-    _ := w_label(s, ug, pi18n.tr(loc, "upd_cli_hdr"), 11.5, true, 600, th.muted_rgb, 0.0, 36.0, 424.0, iw - 180.0, 18.0)
-    _ := w_label(s, ug, "prompt self-update --check   |   prompt self-update", 12.0, false, 500, th.fg_rgb, 0.0, 36.0, 448.0, iw - 190.0, 26.0)
+    _ := w_label(s, ug, pi18n.tr(loc, "upd_cli_hdr"), 11.5, true, 600, th.muted_rgb, 0.0, 36.0, 381.0, iw - 180.0, 16.0)
+    _ := w_label(s, ug, "prompt self-update --check   |   prompt self-update", 11.5, false, 500, th.fg_rgb, 0.0, 36.0, 400.0, iw - 190.0, 24.0)
     u.btn_copy_cli = w_vbtn(s, draw.ICON_COPY, pi18n.tr(loc, "upd_copy_cli"))
     s.set_button_variant(u.btn_copy_cli, widgets.BUTTON_SECONDARY) >>> (e) {
         _ := e.msg()
         <<
     }
-    w_place(s, u.btn_copy_cli, ug, fw - 170.0, 442.0, 134.0, 30.0)
+    w_place(s, u.btn_copy_cli, ug, fw - 170.0, 391.0, 134.0, 28.0)
+
+    // Card 4: About, Feedback, Sponsor & App Store
+    c4 := w_card(s)
+    prend.patch_group_card(s, c4, th)
+    w_place(s, c4, ug, 20.0, 438.0, iw, 50.0)
+    _ := w_label(s, ug, "Prompt v" + pcore.PROMPT_VERSION + "  ·  " + SUPPORT_EMAIL, 11.8, false, 500, th.fg_rgb, 0.0, 36.0, 449.0, 374.0, 28.0)
+    u.btn_about = w_btn(s, pi18n.tr3(loc, "关于 · 反馈", "情報", "About"))
+    s.set_button_variant(u.btn_about, widgets.BUTTON_SECONDARY) >>> (e) {
+        _ := e.msg()
+        <<
+    }
+    w_place(s, u.btn_about, ug, fw - 340.0, 448.0, 94.0, 30.0)
+    u.btn_sponsor = w_btn(s, pi18n.tr3(loc, "赞赏支持", "支援", "Sponsor"))
+    s.set_button_variant(u.btn_sponsor, widgets.BUTTON_PRIMARY) >>> (e) {
+        _ := e.msg()
+        <<
+    }
+    w_place(s, u.btn_sponsor, ug, fw - 238.0, 448.0, 98.0, 30.0)
+    u.btn_store = w_btn(s, pi18n.tr3(loc, "应用商店", "ストア", "App Store"))
+    s.set_button_variant(u.btn_store, widgets.BUTTON_OUTLINE) >>> (e) {
+        _ := e.msg()
+        <<
+    }
+    w_place(s, u.btn_store, ug, fw - 132.0, 448.0, 96.0, 30.0)
 
     h.upd = u
 }
@@ -391,6 +421,22 @@ pub fn prefs_handle_action_tab5(app $&PromptApp, act &widgets.Action) bool {
         cmd := "prompt self-update"
         _ := plat.host_clipboard_set(&cmd)
         app.show_toast(pi18n.tr(app.locale, "upd_cli_hdr"), cmd)
+        << true
+    }
+    if id == u.btn_about && kind == widgets.ACTION_ACTIVATE {
+        app.open_about_modal()
+        << true
+    }
+    if id == u.btn_sponsor && kind == widgets.ACTION_ACTIVATE {
+        app.open_sponsor_modal()
+        << true
+    }
+    if id == u.btn_store && kind == widgets.ACTION_ACTIVATE {
+        if plat.platform_open_app_store() {
+            app.show_toast("App Store", "Opened Xu App Store (assets)")
+        } else {
+            app.show_toast("App Store", "Run: assets --store")
+        }
         << true
     }
     << false

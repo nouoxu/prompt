@@ -252,6 +252,107 @@ fn main() {
     hl_kw := pzle.highlight_command_line(&env, &"while [[ 1 -eq 1 ]]; do break; done", &"", true)
     s.check(pcore.index_of(&hl_kw, "167;139;250", 0) >= 0, "syntax highlighter styles while/[[/break keywords")
 
+    // 11. Comprehensive xush help, --help, -h, side-effect safety, conflicts & completions
+    r_h_ov := env.eval_line(&"help", false)
+    s.check(r_h_ov.exit_code == 0 && pcore.index_of(&r_h_ov.output, "Tip:", 0) >= 0, "help overview includes usage tip")
+    all_b := psh.shell_builtin_names()
+    r_h_all := env.eval_line(&"help --all", false)
+    s.check(r_h_all.exit_code == 0 && pcore.index_of(&r_h_all.output, "(" + str(all_b.len) + ")", 0) >= 0, "help --all lists all builtins")
+    r_hh1 := env.eval_line(&"help --help", false)
+    r_hh2 := env.eval_line(&"help -h", false)
+    s.check(r_hh1.exit_code == 0 && pcore.index_of(&r_hh1.output, "Usage", 0) >= 0 && r_hh2.exit_code == 0 && pcore.index_of(&r_hh2.output, "Usage", 0) >= 0, "help --help and help -h print help usage")
+
+    $missing_help_doc := []string{}
+    $bad_long_help := []string{}
+    $bad_short_help := []string{}
+    for bi in 0:all_b.len {
+        bn := all_b[bi]
+        exp_tok := pcore.sel_s(bn == "ui", "Prompt Live UI Customizer", "Usage")
+        rh := env.eval_line(&("help " + bn), false)
+        if rh.exit_code != 0 || rh.should_exit || pcore.index_of(&rh.output, exp_tok + "", 0) < 0 {
+            missing_help_doc.push(bn + "")
+        }
+        if bn != "echo" && bn != "test" && bn != "[" && bn != "[[" {
+            rl := env.eval_line(&(bn + " --help"), false)
+            if rl.exit_code != 0 || rl.should_exit || pcore.index_of(&rl.output, exp_tok + "", 0) < 0 {
+                bad_long_help.push(bn + "")
+            }
+        }
+        if bn != "ls" && bn != "du" && bn != "grep" && bn != "df" &&
+           bn != "echo" && bn != "printf" && bn != "test" && bn != "[" && bn != "[[" &&
+           bn != "true" && bn != "false" {
+            rs := env.eval_line(&(bn + " -h"), false)
+            if rs.exit_code != 0 || rs.should_exit || pcore.index_of(&rs.output, exp_tok + "", 0) < 0 {
+                bad_short_help.push(bn + "")
+            }
+        }
+    }
+    s.check(missing_help_doc.len == 0, "help <cmd> covers all builtins (missing=" + str(missing_help_doc.len) + ")")
+    s.check(bad_long_help.len == 0, "<cmd> --help works for all non-excluded builtins (bad=" + str(bad_long_help.len) + ")")
+    s.check(bad_short_help.len == 0, "<cmd> -h works for all non-reserved builtins (bad=" + str(bad_short_help.len) + ")")
+
+    // Side-effect safety for mutating commands invoked with --help / -h
+    _ := env.eval_line(&"mkdir --help", false)
+    _ := env.eval_line(&"mkdir -h", false)
+    _ := env.eval_line(&"touch --help", false)
+    _ := env.eval_line(&"take --help", false)
+    _ := env.eval_line(&"mkcd -h", false)
+    _ := env.eval_line(&"tee --help", false)
+    _ := env.eval_line(&"rm --help a.txt", false)
+    s.check(!psh.shell_fs_exists(&(tmp_root + "/work/--help")) && !psh.shell_fs_exists(&(tmp_root + "/work/-h")) && plat.try_read(tmp_root + "/work/a.txt", "") == "hello\n", "--help/-h cause zero filesystem side effects")
+
+    // POSIX & flag conflict preservation
+    r_lsh := env.eval_line(&"ls -h pkg", false)
+    r_lslh := env.eval_line(&"ls -lh pkg/one.txt", false)
+    s.check(r_lsh.exit_code == 0 && pcore.index_of(&r_lsh.output, "Usage  :", 0) < 0 && pcore.index_of(&r_lslh.output, "B ", 0) >= 0, "ls -h/-lh keeps human-readable behavior")
+    r_duh := env.eval_line(&"du -sh pkg", false)
+    s.check(r_duh.exit_code == 0 && pcore.index_of(&r_duh.output, "B", 0) >= 0 && pcore.index_of(&r_duh.output, "Usage  :", 0) < 0, "du -sh keeps human-readable size behavior")
+    r_grh := env.eval_line(&"echo 'x' | grep -h x", false)
+    r_gre := env.eval_line(&"printf 'a\\n--help\\nb\\n' | grep -e --help", false)
+    r_grd := env.eval_line(&"printf 'a\\n--help\\nb\\n' | grep -- --help", false)
+    s.check(r_grh.exit_code == 0 && r_grh.output == "x\n" && r_gre.output == "--help\n" && r_grd.output == "--help\n", "grep -h, -e --help, and -- --help keep search semantics")
+    r_eh1 := env.eval_line(&"echo --help", false)
+    r_eh2 := env.eval_line(&"echo -h", false)
+    s.check(r_eh1.output == "--help\n" && r_eh2.output == "-h\n", "echo prints --help and -h literally")
+    r_th1 := env.eval_line(&"test --help", false)
+    r_th2 := env.eval_line(&"[ --help ]", false)
+    r_th3 := env.eval_line(&"[[ --help ]]", false)
+    r_th4 := env.eval_line(&"[[ -h pkg/one.txt ]]", false)
+    s.check(r_th1.exit_code == 0 && r_th1.output == "" && r_th2.exit_code == 0 && r_th2.output == "" && r_th3.exit_code == 0 && r_th3.output == "" && r_th4.exit_code == 1, "test/[ /[[ preserve string and -h symlink semantics")
+    r_pf1 := env.eval_line(&"printf 'hi\\n'", false)
+    r_pfh := env.eval_line(&"printf --help", false)
+    s.check(r_pf1.output == "hi\n" && r_pfh.exit_code == 0 && pcore.index_of(&r_pfh.output, "Usage  :", 0) >= 0, "printf normal and --help both work")
+    r_xah1 := env.eval_line(&"xargs --help", false)
+    r_xah2 := env.eval_line(&"xargs -h", false)
+    r_xae := env.eval_line(&"printf 'a\\n' | xargs -I {} echo --help", false)
+    s.check(pcore.index_of(&r_xah1.output, "Usage  :", 0) >= 0 && pcore.index_of(&r_xah1.output, "xargs", 0) >= 0 && pcore.index_of(&r_xah2.output, "Usage  :", 0) >= 0 && r_xae.output == "--help\n", "xargs --help/-h prints help without intercepting target command")
+    r_cmh1 := env.eval_line(&"command --help", false)
+    r_cmh2 := env.eval_line(&"command -h", false)
+    r_cme := env.eval_line(&"command echo --help", false)
+    r_cml := env.eval_line(&"command ls --help", false)
+    s.check(pcore.index_of(&r_cmh1.output, "Usage  :", 0) >= 0 && pcore.index_of(&r_cmh1.output, "command", 0) >= 0 && pcore.index_of(&r_cmh2.output, "Usage  :", 0) >= 0 && r_cme.output == "--help\n" && pcore.index_of(&r_cml.output, "ls", 0) >= 0 && pcore.index_of(&r_cml.output, "Usage  :", 0) >= 0, "command --help/-h prints help and forwards target flags")
+    r_rpl := env.eval_line(&"echo 'foo' | replace foo -h", false)
+    r_rplh := env.eval_line(&"replace --help", false)
+    r_sdh := env.eval_line(&"sd -h", false)
+    s.check(r_rpl.output == "-h\n" && pcore.index_of(&r_rplh.output, "Usage  :", 0) >= 0 && pcore.index_of(&r_sdh.output, "Usage  :", 0) >= 0, "replace/sd preserves -h replacement arg and supports help")
+    r_ui1 := env.eval_line(&"ui --help", false)
+    r_ui2 := env.eval_line(&"ui -h", false)
+    r_ui3 := env.eval_line(&"ui help", false)
+    r_ui4 := env.eval_line(&"help ui", false)
+    s.check(r_ui1.exit_code == 0 && pcore.index_of(&r_ui1.output, "Prompt Live UI Customizer", 0) >= 0 &&
+            r_ui2.exit_code == 0 && pcore.index_of(&r_ui2.output, "Prompt Live UI Customizer", 0) >= 0 &&
+            r_ui3.exit_code == 0 && pcore.index_of(&r_ui3.output, "Prompt Live UI Customizer", 0) >= 0 &&
+            r_ui4.exit_code == 0 && pcore.index_of(&r_ui4.output, "Prompt Live UI Customizer", 0) >= 0, "ui --help/-h/help and help ui match")
+    r_hal := env.eval_line(&"help ll", false)
+    s.check(r_hal.exit_code == 0 && pcore.index_of(&r_hal.output, "aliased to", 0) >= 0 && pcore.index_of(&r_hal.output, "ls", 0) >= 0, "help ll resolves alias and underlying builtin help")
+    r_hbad := env.eval_line(&"help grpe", false)
+    s.check(r_hbad.exit_code == 1 && pcore.index_of(&r_hbad.output, "did you mean: grep", 0) >= 0, "help grpe fails with exit 1 and suggests grep")
+
+    c_hgr := pcomp.complete_line(&env, &"help gr", 7)
+    c_fdh := pcomp.complete_line(&env, &"fd --", 5)
+    c_grh := pcomp.complete_line(&env, &"grep --", 7)
+    s.check(c_hgr.common_suffix == "ep " && c_fdh.common_suffix == "help " && c_grh.common_suffix == "help ", "help and --help Tab completions work")
+
     try_remove_all(tmp_root + "")
     println("xush_modern_test: passed=" + str(s.passed) + " failed=" + str(s.failed))
     if s.failed > 0 { <<< 1 }

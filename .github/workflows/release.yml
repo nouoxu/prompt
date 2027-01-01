@@ -182,6 +182,23 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: python3 scripts/install_xu_sdk.py --target "${{ matrix.target }}" --dest "${{ runner.temp }}/xu-sdk" --github-env
 
+      - name: Cache shared assets
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/assets
+          key: assets-0.1.0-64db6da7a008
+
+      - name: Install verified shared assets
+        run: |
+          ASSETS_DIR="$RUNNER_TEMP/assets"
+          if [ ! -f "$ASSETS_DIR/manifest.xun" ]; then
+            mkdir -p "$ASSETS_DIR"
+            curl -fsSL "https://github.com/nouoxu/assets/releases/download/v0.1.0/assets-0.1.0.tar.gz" -o "$RUNNER_TEMP/assets.tar.gz"
+            python3 -c 'import hashlib, pathlib, sys; h=hashlib.sha256(pathlib.Path(sys.argv[1]).read_bytes()).hexdigest(); assert h=="64db6da7a008d14fecb2e593a2f959bf74c532034c322e180fb2a66b394a2f3a", h' "$RUNNER_TEMP/assets.tar.gz"
+            tar -xzf "$RUNNER_TEMP/assets.tar.gz" -C "$ASSETS_DIR"
+          fi
+          echo "XU_ASSETS_DIR=$ASSETS_DIR" >> "$GITHUB_ENV"
+
       - name: Build native prompt & xush binaries
         run: |
           mkdir -p build

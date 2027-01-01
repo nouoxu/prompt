@@ -215,6 +215,18 @@ pub fn complete_line(env &psh.ShellEnv, line &string, cursor_byte int) Completio
     }
 
     cmd0 := words[0]
+    // 2b) Smart topic completion for `help`
+    if cmd0 == "help" {
+        $hpool := psh.shell_builtin_names()
+        for i in 0:env.alias_keys.len { hpool.push(env.alias_keys[i] + "") }
+        for i in 0:env.func_names.len { hpool.push(env.func_names[i] + "") }
+        hpool.push("--all")
+        hpool.push("--help")
+        hpool.push("-a")
+        m := filter_by_prefix(&hpool, &cur_tok)
+        << CompletionResult{common_suffix: compute_common_suffix(cur_tok.len, &m, " "), replace_start: tok_start, replace_end: cpos, candidates: m}
+    }
+
     // 3) Smart subcommand completion for `ui`
     if cmd0 == "ui" {
         if words.len == 2 {
@@ -278,43 +290,43 @@ pub fn complete_line(env &psh.ShellEnv, line &string, cursor_byte int) Completio
 
     // 4b) Option flag completion for `ls` and modern xush builtins
     if cmd0 == "ls" && pcore.starts_with(&cur_tok, "-") {
-        ls_opts := ["-1", "-A", "-S", "-a", "-d", "-h", "-l", "-la", "-lah", "-ld", "-lh", "-lht", "-ln", "-n", "-r", "-t"]
+        ls_opts := ["--help", "-1", "-A", "-S", "-a", "-d", "-h", "-l", "-la", "-lah", "-ld", "-lh", "-lht", "-ln", "-n", "-r", "-t"]
         m := filter_by_prefix(&ls_opts, &cur_tok)
         << CompletionResult{common_suffix: compute_common_suffix(cur_tok.len, &m, " "), replace_start: tok_start, replace_end: cpos, candidates: m}
     }
     if cmd0 == "trash" && words.len == 2 && pcore.starts_with(&cur_tok, "-") {
-        opts := ["--empty", "--list", "--restore", "-l", "-r"]
+        opts := ["--empty", "--help", "--list", "--restore", "-h", "-l", "-r"]
         m := filter_by_prefix(&opts, &cur_tok)
         << CompletionResult{common_suffix: compute_common_suffix(cur_tok.len, &m, " "), replace_start: tok_start, replace_end: cpos, candidates: m}
     }
     if cmd0 == "unpack" && pcore.starts_with(&cur_tok, "-") {
-        opts := ["--list", "-d", "-l"]
+        opts := ["--help", "--list", "-d", "-h", "-l"]
         m := filter_by_prefix(&opts, &cur_tok)
         << CompletionResult{common_suffix: compute_common_suffix(cur_tok.len, &m, " "), replace_start: tok_start, replace_end: cpos, candidates: m}
     }
     if cmd0 == "fd" && pcore.starts_with(&cur_tok, "-") {
-        opts := ["-H", "-I", "-a", "-d", "-e", "-g", "-s", "-t"]
+        opts := ["--help", "-H", "-I", "-a", "-d", "-e", "-g", "-h", "-s", "-t"]
         m := filter_by_prefix(&opts, &cur_tok)
         << CompletionResult{common_suffix: compute_common_suffix(cur_tok.len, &m, " "), replace_start: tok_start, replace_end: cpos, candidates: m}
     }
     if (cmd0 == "replace" || cmd0 == "sd") && pcore.starts_with(&cur_tok, "-") {
-        opts := ["--fixed", "--ignore-case", "--preview", "-1", "-F", "-c", "-i", "-p"]
+        opts := ["--fixed", "--help", "--ignore-case", "--preview", "-1", "-F", "-c", "-h", "-i", "-p"]
         m := filter_by_prefix(&opts, &cur_tok)
         << CompletionResult{common_suffix: compute_common_suffix(cur_tok.len, &m, " "), replace_start: tok_start, replace_end: cpos, candidates: m}
     }
     if cmd0 == "json" && pcore.starts_with(&cur_tok, "-") {
-        opts := ["--get", "--keys", "--len", "-c", "-p", "-r"]
+        opts := ["--get", "--help", "--keys", "--len", "-c", "-h", "-p", "-r"]
         m := filter_by_prefix(&opts, &cur_tok)
         << CompletionResult{common_suffix: compute_common_suffix(cur_tok.len, &m, " "), replace_start: tok_start, replace_end: cpos, candidates: m}
     }
     if cmd0 == "set" {
-        opts := ["+e", "+o", "+u", "-e", "-euo", "-o", "-u", "errexit", "nounset", "pipefail"]
+        opts := ["+e", "+o", "+u", "--help", "-e", "-euo", "-h", "-o", "-u", "errexit", "nounset", "pipefail"]
         m := filter_by_prefix(&opts, &cur_tok)
         << CompletionResult{common_suffix: compute_common_suffix(cur_tok.len, &m, " "), replace_start: tok_start, replace_end: cpos, candidates: m}
     }
     if cmd0 == "z" && words.len >= 2 {
         if pcore.starts_with(&cur_tok, "-") {
-            opts := ["-c", "-l"]
+            opts := ["--help", "-c", "-h", "-l"]
             m := filter_by_prefix(&opts, &cur_tok)
             << CompletionResult{common_suffix: compute_common_suffix(cur_tok.len, &m, " "), replace_start: tok_start, replace_end: cpos, candidates: m}
         }
@@ -347,6 +359,15 @@ pub fn complete_line(env &psh.ShellEnv, line &string, cursor_byte int) Completio
         m := filter_by_prefix(&env.var_keys, &cur_tok)
         trail := pcore.sel_s(cmd0 == "export", "=", " ")
         << CompletionResult{common_suffix: compute_common_suffix(cur_tok.len, &m, trail), replace_start: tok_start, replace_end: cpos, candidates: m}
+    }
+
+    // 5b) Universal --help flag completion for builtins
+    if pcore.starts_with(&cur_tok, "--") && psh.is_shell_builtin_name(&cmd0) && cmd0 != "echo" && cmd0 != "test" && cmd0 != "[" && cmd0 != "[[" {
+        h_opts := ["--help"]
+        m := filter_by_prefix(&h_opts, &cur_tok)
+        if m.len > 0 {
+            << CompletionResult{common_suffix: compute_common_suffix(cur_tok.len, &m, " "), replace_start: tok_start, replace_end: cpos, candidates: m}
+        }
     }
 
     // 6) Directory-only vs General Path completion

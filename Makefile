@@ -47,6 +47,10 @@ smoke: $(PROMPT_BIN) $(XUSH_BIN)
 	./$(PROMPT_BIN) --smoke
 	./$(PROMPT_BIN) self-update --help > /dev/null
 	./$(XUSH_BIN) --version
+	./$(XUSH_BIN) --help > /dev/null
+	./$(XUSH_BIN) help > /dev/null
+	./$(XUSH_BIN) help grep > /dev/null
+	./$(XUSH_BIN) -c "fd --help" > /dev/null
 	./$(XUSH_BIN) -c "status"
 	./$(XUSH_BIN) -c "printf 'a\nb\na\n' | grep a | wc -l"
 

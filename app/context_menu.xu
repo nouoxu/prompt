@@ -8,10 +8,10 @@ prend #prompt/render
 const CTX_W = 264
 const CTX_ROW_H = 26
 const CTX_SEP_H = 9
-const CTX_COUNT = 12
+const CTX_COUNT = 13
 
 fn ctx_is_sep_before(i int) bool {
-    << i == 3 || i == 6 || i == 9 || i == 11
+    << i == 3 || i == 6 || i == 9 || i == 12
 }
 
 fn ctx_row_y(my int, idx int) int {
@@ -52,6 +52,7 @@ fn ctx_item_label(app &PromptApp, idx int) string {
     if idx == 8 { << pi18n.tr(loc, "ctx_clear") }
     if idx == 9 { << pi18n.tr(loc, "ctx_pin") }
     if idx == 10 { << pi18n.tr(loc, "ctx_settings") }
+    if idx == 11 { << pi18n.tr3(loc, "关于 · 赞赏 / 反馈", "情報 · 支援 / 連絡", "About · Sponsor / Feedback") }
     << pi18n.tr(loc, "ctx_close")
 }
 
@@ -67,6 +68,7 @@ fn ctx_item_action_id(idx int) string {
     if idx == 8 { << "clear_sb" }
     if idx == 9 { << "toggle_pin" }
     if idx == 10 { << "open_prefs" }
+    if idx == 11 { << "open_about" }
     << "close_pane"
 }
 
@@ -87,6 +89,7 @@ fn ctx_item_shortcut_hint(app &PromptApp, idx int) string {
     if idx == 8 { << pcore.format_key_chord_display(k.clear, is_mac) }
     if idx == 9 { << pcore.format_key_chord_display(k.pin, is_mac) }
     if idx == 10 { << pcore.format_key_chord_display(k.prefs, is_mac) }
+    if idx == 11 { << "" }
     << pcore.format_key_chord_display(k.close_pane, is_mac)
 }
 
@@ -121,19 +124,19 @@ pub fn render_context_menu(raster $&plat.SwRaster, fonts $&prend.FontContext, ap
         else if i == 7 && app.toolbelt_open { ic = ICON_CHECK }
         danger_c := pcore.sel_i(th.is_dark, pcore.XU_BRAND_GLOW, 0xBE123C)
         $icol := th.muted_rgb
-        if i == 11 { icol = danger_c }
+        if i == 12 { icol = danger_c }
         else if i == 0 && app.ctx_menu_link.len > 0 { icol = th.accent_rgb }
         else if (i == 7 && app.toolbelt_open) || (i == 9 && app.cfg.always_on_top) { icol = th.accent_rgb }
         else if hov && !disabled { icol = th.fg_rgb }
         draw_ui_or_vec_icon(raster, fonts, mx + 12, ry + 3, 16, CTX_ROW_H - 6, 12.0, ic, i == 9 && app.cfg.always_on_top, icol, pcore.sel_i(disabled, 130, 245))
         $col := th.fg_rgb
-        if i == 11 { col = danger_c }
+        if i == 12 { col = danger_c }
         else if disabled { col = th.muted_rgb }
         hint := ctx_item_shortcut_hint(app, i)
         hx_left := draw_keycap_badge(raster, fonts, th, mx + mw - 10, ry, CTX_ROW_H, &hint)
         disp_lbl := fonts.ellipsize_ui_text(11.5, &lbl, pcore.max_i(40, hx_left - (mx + 38)))
         ty_c := fonts.ui_box_text_y(ry, CTX_ROW_H, 11.5)
-        _ := fonts.draw_ui_text(raster, mx + 34, ty_c, 11.5, col, pcore.sel_i(disabled, 150, 250), i == 11 || (i == 0 && app.ctx_menu_link.len > 0), &disp_lbl, mx + 30, ry + 1, hx_left - 4, ry + CTX_ROW_H - 1)
+        _ := fonts.draw_ui_text(raster, mx + 34, ty_c, 11.5, col, pcore.sel_i(disabled, 150, 250), i == 12 || (i == 0 && app.ctx_menu_link.len > 0), &disp_lbl, mx + 30, ry + 1, hx_left - 4, ry + CTX_ROW_H - 1)
     }
 }
 

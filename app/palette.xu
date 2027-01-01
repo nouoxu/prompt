@@ -50,6 +50,10 @@ pub fn palette_all_actions(cfg &pcore.PromptConfig) []PaletteAction {
         PaletteAction{id: "open_prefs_keys", label: "Open Settings: Keybindings", hint: "Tab 5"},
         PaletteAction{id: "open_prefs_updates", label: "Open Settings: Updates", hint: "Tab 6"},
         PaletteAction{id: "open_prefs_input", label: "Open Settings: Input Area & Prompt", hint: "Tab 7"},
+        PaletteAction{id: "open_system_settings", label: "Open Unified System Settings (assets)", hint: "assets --settings"},
+        PaletteAction{id: "open_app_store", label: "Open Xu App Store (锐派应用商店)", hint: "assets --store"},
+        PaletteAction{id: "open_about", label: "About Prompt & Customer Feedback (support@ripetap.com)", hint: "about"},
+        PaletteAction{id: "open_sponsor", label: "Sponsor RipeTap (赞赏支持)", hint: "QR"},
         PaletteAction{id: "prompt_style:classic", label: "Prompt Style: Classic", hint: "ui prompt-style classic"},
         PaletteAction{id: "prompt_style:powerline", label: "Prompt Style: Powerline Pills", hint: "ui prompt-style powerline"},
         PaletteAction{id: "prompt_style:minimal", label: "Prompt Style: Minimal", hint: "ui prompt-style minimal"},
@@ -257,6 +261,22 @@ pub fn execute_palette_action(a $&PromptApp, act_id &string) {
         a.prefs_tab = 6
         a.prompt_tmpl_buf = a.cfg.xush_prompt + ""
         a.needs_full_redraw = true
+    } else if *act_id == "open_system_settings" {
+        if plat.platform_open_system_settings() {
+            a.show_toast("System Settings", "Opened assets --settings")
+        } else {
+            a.show_toast("System Settings", "Run: assets --settings")
+        }
+    } else if *act_id == "open_app_store" {
+        if plat.platform_open_app_store() {
+            a.show_toast("App Store", "Opened Xu App Store (assets)")
+        } else {
+            a.show_toast("App Store", "Run: assets --store")
+        }
+    } else if *act_id == "open_about" {
+        a.open_about_modal()
+    } else if *act_id == "open_sponsor" {
+        a.open_sponsor_modal()
     } else if *act_id == "toggle_history_substring" {
         a.cfg.zle_history_substring = !a.cfg.zle_history_substring
         a.propagate_config_to_panes()

@@ -1,0 +1,103 @@
+@prompt/platform
+$hosted !wasi
+
+#os
+#os/exec
+#strings
+
+fn launch_xu_assets_flag(flag string) bool {
+    env_bin := strings.trim_space(&os.getenv("XU_ASSETS_BIN"))
+    $cands := []string{}
+    if env_bin.len > 0 { cands.push(env_bin) }
+    $names := ["assets", "xu-assets"]
+    if xu_target_os() == 2 {
+        names = ["assets.exe", "xu-assets.exe"]
+        lad := os.getenv("LOCALAPPDATA")
+        pd := os.getenv("ProgramData")
+        pf := os.getenv("ProgramFiles")
+        for ni in 0:names.len {
+            nm := names[ni] + ""
+            if lad.len > 0 {
+                cands.push(lad + "\\Xu\\bin\\" + nm)
+                cands.push(lad + "\\Xu\\assets\\" + nm)
+            }
+            if pd.len > 0 { cands.push(pd + "\\Xu\\bin\\" + nm) }
+            if pf.len > 0 { cands.push(pf + "\\Xu\\bin\\" + nm) }
+            cands.push("..\\assets\\build\\" + nm)
+            cands.push("..\\xu-assets\\build\\" + nm)
+            cands.push(nm)
+        }
+    } else {
+        home := os.getenv("HOME")
+        for ni in 0:names.len {
+            nm := names[ni] + ""
+            if home.len > 0 { cands.push(home + "/.local/bin/" + nm) }
+            cands.push("../assets/build/" + nm)
+            cands.push("../xu-assets/build/" + nm)
+            cands.push("/opt/homebrew/bin/" + nm)
+            cands.push("/usr/local/bin/" + nm)
+            cands.push(nm)
+        }
+    }
+    for i in 0:cands.len {
+        bin := cands[i] + ""
+        is_bare := bin == names[0] || bin == names[1]
+        if !is_bare && !file_exists_local(&bin) { -> }
+        $cmd := exec.command(bin, flag + "")
+        _ := cmd.start() >>> (err) {
+            _ := err
+            << false
+        }
+        << true
+    }
+    << false
+}
+
+fn file_exists_local(p &string) bool {
+    _ := os.stat(*p + "") >>> (err) {
+        _ := err
+        << false
+    }
+    << true
+}
+
+pub fn platform_open_system_settings() bool {
+    << launch_xu_assets_flag("--settings")
+}
+
+pub fn platform_open_app_store() bool {
+    << launch_xu_assets_flag("--store")
+}
+
+pub fn platform_open_sponsor() bool {
+    << launch_xu_assets_flag("--sponsor")
+}
+
+pub fn platform_open_url(url &string) bool {
+    u := strings.trim_space(url)
+    if !strings.has_prefix(&u, "https://") && !strings.has_prefix(&u, "http://") {
+        << false
+    }
+    if xu_target_os() == 0 {
+        $cmd := exec.command("open", u + "")
+        _ := cmd.start() >>> (err) {
+            _ := err
+            << false
+        }
+        << true
+    }
+    if xu_target_os() == 2 {
+        $cmd := exec.command("cmd", "/c", "start", "", u + "")
+        _ := cmd.start() >>> (err) {
+            _ := err
+            << false
+        }
+        << true
+    }
+    $cmd := exec.command("xdg-open", u + "")
+    _ := cmd.start() >>> (err) {
+        _ := err
+        << false
+    }
+    << true
+}

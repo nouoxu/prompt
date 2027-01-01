@@ -192,3 +192,7 @@ pub fn host_desktop_toggle_summon(h $&HostDesktopWindow) bool {
 pub fn platform_load_logo_image() AppLogoImage {
     << app_logo_empty()
 }
+
+pub fn platform_load_sponsor_qr_image() AppLogoImage {
+    << app_logo_empty()
+}

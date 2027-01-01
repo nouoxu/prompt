@@ -23,3 +23,9 @@ prefix:
   linux: ~/.local/share/prompt
   windows_user: "%LOCALAPPDATA%\\Prompt"
   windows_system: "%ProgramFiles%\\Prompt"
+shared_assets:
+  id: org.xulang.assets
+  version: !ver 0.1.0
+  url: https://github.com/nouoxu/assets/releases/download/v0.1.0/assets-0.1.0.tar.gz
+  sha256: 64db6da7a008d14fecb2e593a2f959bf74c532034c322e180fb2a66b394a2f3a
+  compression: gzip
