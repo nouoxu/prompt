@@ -5,7 +5,7 @@ pi18n #prompt/i18n
 plat #prompt/platform
 prend #prompt/render
 
-pub const SUPPORT_EMAIL = "support@ripetap.com"
+pub const SUPPORT_EMAIL = "nouoxu@gmail.com"
 pub const SPONSOR_KOFI_URL = "https://ko-fi.com/ripetap"
 
 fn about_rect(a &PromptApp, out_x $&int, out_y $&int, out_w $&int, out_h $&int) {

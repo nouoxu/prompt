@@ -52,7 +52,7 @@ pub fn palette_all_actions(cfg &pcore.PromptConfig) []PaletteAction {
         PaletteAction{id: "open_prefs_input", label: "Open Settings: Input Area & Prompt", hint: "Tab 7"},
         PaletteAction{id: "open_system_settings", label: "Open Unified System Settings (assets)", hint: "assets --settings"},
         PaletteAction{id: "open_app_store", label: "Open Xu App Store (锐派应用商店)", hint: "assets --store"},
-        PaletteAction{id: "open_about", label: "About Prompt & Customer Feedback (support@ripetap.com)", hint: "about"},
+        PaletteAction{id: "open_about", label: "About Prompt & Customer Feedback (nouoxu@gmail.com)", hint: "about"},
         PaletteAction{id: "open_sponsor", label: "Sponsor RipeTap (赞赏支持)", hint: "QR"},
         PaletteAction{id: "prompt_style:classic", label: "Prompt Style: Classic", hint: "ui prompt-style classic"},
         PaletteAction{id: "prompt_style:powerline", label: "Prompt Style: Powerline Pills", hint: "ui prompt-style powerline"},
