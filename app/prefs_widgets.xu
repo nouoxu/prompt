@@ -43,6 +43,7 @@ pub struct PrefsWidgetHost {
     pub seg_shell int
     pub btn_respawn int
     pub seg_locale int
+    pub btn_sys_settings int
     pub seg_scrollbar int
     pub sel_scrollback int
     pub seg_osc52 int
@@ -254,7 +255,7 @@ pub fn prefs_widget_host_empty() PrefsWidgetHost {
         card_root: 0, card_hdr: 0, ic_hdr: 0, lbl_title: 0, btn_close: 0, tabs_nav: 0,
         card_cfg_path: 0, lbl_cfg_path: 0, btn_copy_path: 0, btn_save: 0,
         grp_tab0: 0, grp_tab1: 0, grp_tab2: 0, grp_tab3: 0, grp_tab4: 0,
-        seg_shell: 0, btn_respawn: 0, seg_locale: 0, seg_scrollbar: 0, sel_scrollback: 0, seg_osc52: 0, seg_opt_meta: 0,
+        seg_shell: 0, btn_respawn: 0, seg_locale: 0, btn_sys_settings: 0, seg_scrollbar: 0, sel_scrollback: 0, seg_osc52: 0, seg_opt_meta: 0,
         sw_blink: 0, sw_copy_sel: 0, sw_vbell: 0, sw_bold_bright: 0, sw_paste_confirm: 0, sw_paste_san: 0,
         sw_auto_close: 0, sw_timestamps: 0, sw_zle_hl: 0, sw_zle_sug: 0, sw_welcome: 0,
         seg_chrome: 0, seg_tabbar: 0,
@@ -488,9 +489,14 @@ fn prefs_build_tab0(s $&widgets.Screen, h $&PrefsWidgetHost, app &PromptApp, pw 
     }
     w_place(s, h.btn_respawn, g, 326.0, 106.0, 116.0, 30.0)
 
-    loc_opts := ["中文", "English", "日本語"]
-    h.seg_locale = w_segmented(s, &loc_opts, prefs_locale_to_seg(app.locale))
-    w_place(s, h.seg_locale, g, fw - 256.0, 106.0, 220.0, 30.0)
+    h.seg_locale = 0
+    sys_lbl := pi18n.tr3(loc, "系统设置 · ", "設定 · ", "Assets · ") + app.cfg.locale_tag
+    h.btn_sys_settings = w_vbtn(s, draw.ICON_SETTINGS, sys_lbl)
+    s.set_button_variant(h.btn_sys_settings, widgets.BUTTON_SECONDARY) >>> (e) {
+        _ := e.msg()
+        <<
+    }
+    w_place(s, h.btn_sys_settings, g, fw - 256.0, 106.0, 220.0, 30.0)
 
     _ := w_label(s, g, pi18n.tr3(loc, "滚动条", "スクロール", "Scrollbar"), 12.0, true, 500, th.muted_rgb, 0.0, 36.0, 150.0, 84.0, 30.0)
     sb_opts := [pi18n.tr3(loc, "自动", "自動", "Auto"), pi18n.tr3(loc, "始终", "常時", "Always"), pi18n.tr3(loc, "隐藏", "非表示", "Hidden")]
@@ -584,10 +590,12 @@ fn prefs_build_tab1(s $&widgets.Screen, h $&PrefsWidgetHost, app &PromptApp, pw 
     _ := w_label(s, g, pi18n.tr3(loc, "终端字体", "フォント", "Font"), 12.0, true, 500, th.muted_rgb, 0.0, 36.0, 218.0, 82.0, 32.0)
     fams := app.available_font_families()
     h.sel_font = w_select(s, &fams, prefs_font_idx(app, &fams))
+    w_set_enabled(s, h.sel_font, false)
     w_place(s, h.sel_font, g, 120.0, 218.0, 224.0, 32.0)
 
     _ := w_label(s, g, pi18n.tr3(loc, "字号 (px)", "サイズ", "Size (px)"), 12.0, true, 500, th.muted_rgb, 0.0, 364.0, 218.0, 74.0, 32.0)
     h.st_font_size = w_stepper(s, 10.0, 36.0, 1.0, f64(app.cfg.font_size))
+    w_set_enabled(s, h.st_font_size, false)
     w_place(s, h.st_font_size, g, 440.0, 218.0, 128.0, 32.0)
 
     h.btn_typo_reset = w_vbtn(s, draw.ICON_REFRESH, pi18n.tr3(loc, "重置排版", "組版初期化", "Reset Type"))

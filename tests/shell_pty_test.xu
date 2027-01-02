@@ -375,7 +375,7 @@ fn test_phase5_workspace_ux_palette_and_selection(s $&TestSuite) {
     s.check(app.tabs.len == tabs_before + 1, "rebound keybind_new_tab=cmd+alt+n opened a new tab")
     _ := app.close_active_pane_or_tab()
 
-    // 5-tab iTerm2 Settings Modal Tab 0 (General): switch locale to en-US, toggle blink & save to --config path
+    // 5-tab iTerm2 Settings Modal Tab 0 (General): toggle blink & save business config; verify system.xun strictly overrides unified keys
     tmp_cfg_path := plat.platform_temp_dir() + "/prompt_prefs_test_" + str(os.getpid()) + ".xun"
     app.cfg.config_path = tmp_cfg_path + ""
     app.prefs_open = true
@@ -386,11 +386,10 @@ fn test_phase5_workspace_ux_palette_and_selection(s $&TestSuite) {
     $pw := 0
     $ph := 0
     papp.prefs_panel_bounds(app.width, app.height, $&px, $&py, $&pw, $&ph)
-    _ := app.handle_pointer_down(px + pw - 146, py + 121) // click English segment in seg_locale
     _ := app.handle_pointer_down(px + 54, py + 305) // toggle Cursor Blink switch
     _ := app.handle_pointer_down(px + pw - 99, py + ph - 27) // click Save config.xun
     saved_txt := plat.try_read(tmp_cfg_path + "", "")
-    s.check(app.locale == 0 && !app.cfg.cursor_blink && pcore.index_of(&saved_txt, "locale = \"en-US\"", 0) >= 0 && pcore.index_of(&saved_txt, "keybind_new_tab = \"cmd+alt+n\"", 0) >= 0, "General prefs tab switched locale/blink and saved custom keybind to explicit config path")
+    s.check(!app.cfg.cursor_blink && pcore.index_of(&saved_txt, "keybind_new_tab = \"cmd+alt+n\"", 0) >= 0, "General prefs tab toggled blink and saved custom keybind to explicit config path")
     _ := os.remove(tmp_cfg_path) >>> (err) {
         _ := err
         <<

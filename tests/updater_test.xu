@@ -290,6 +290,17 @@ fn main() {
     reloaded := pcore.parse_config_xun(&ser)
     s.check(reloaded.update_mirror == "https://mirror.example.com/prompt" && reloaded.auto_check_updates, "config.xun round-trips update_mirror and auto_check_updates")
 
+    // 5b. Unified global config (assets/system.xun) strictly overrides locale/theme/font/updates
+    $ov_cfg := pcore.config_default()
+    ov_cfg.locale_tag = "en-US"
+    ov_cfg.theme_name = "dracula"
+    ov_cfg.font_size = 13
+    ov_cfg.update_mirror = "https://local.example.com"
+    ov_cfg.auto_check_updates = false
+    sys_ov := "locale: ja-JP\ntheme: light\nfont_size: 18\nupdate_mirror: https://global.example.com\nauto_check_updates: !b true\n"
+    plat.apply_system_config_override($&ov_cfg, &sys_ov)
+    s.check(ov_cfg.locale_tag == "ja-JP" && ov_cfg.theme_name == "paper-light" && ov_cfg.font_size == 18 && ov_cfg.update_mirror == "https://global.example.com" && ov_cfg.auto_check_updates, "system.xun strictly overrides locale/theme/font_size/updates")
+
     // 6. Loopback mock release HTTP server: check, tamper reject, atomic apply (+ xush), rollback
     ver := "9.9.9"
     arch_name := plat.updater_portable_archive_for(&ver, &tgt)

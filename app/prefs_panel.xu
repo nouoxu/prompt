@@ -119,11 +119,16 @@ fn prefs_handle_action(app $&PromptApp, act &widgets.Action) {
         }
         <<
     }
+    if id == app.prefs_ui.btn_sys_settings && kind == widgets.ACTION_ACTIVATE {
+        if plat.platform_open_system_settings() {
+            app.show_toast("Assets", "Opened Xu System Settings")
+        } else {
+            app.show_toast("Assets", "Run: assets --settings")
+        }
+        <<
+    }
     if id == app.prefs_ui.seg_locale && kind == widgets.ACTION_CHANGE {
-        li := int(math.round(act.value))
-        if li == 0 { app.set_locale_tag("zh-CN") }
-        else if li == 1 { app.set_locale_tag("en-US") }
-        else { app.set_locale_tag("ja-JP") }
+        _ := plat.platform_open_system_settings()
         <<
     }
     if id == app.prefs_ui.seg_scrollbar && kind == widgets.ACTION_CHANGE {
@@ -231,17 +236,11 @@ fn prefs_handle_action(app $&PromptApp, act &widgets.Action) {
         <<
     }
     if id == app.prefs_ui.sel_font && kind == widgets.ACTION_CHANGE {
-        fams := app.available_font_families()
-        fi := pcore.clamp_i(int(math.round(act.value)), 0, pcore.max_i(0, fams.len - 1))
-        if fi < fams.len {
-            app.cfg.font_family = fams[fi] + ""
-            app.mark_config_changed()
-        }
+        _ := plat.platform_open_system_settings()
         <<
     }
     if id == app.prefs_ui.st_font_size && kind == widgets.ACTION_CHANGE {
-        app.cfg.font_size = pcore.clamp_i(int(math.round(act.value)), 10, 36)
-        app.mark_config_changed()
+        _ := plat.platform_open_system_settings()
         <<
     }
     if id == app.prefs_ui.btn_typo_reset && kind == widgets.ACTION_ACTIVATE {

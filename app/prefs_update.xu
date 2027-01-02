@@ -44,6 +44,7 @@ pub struct PrefsUpdateHost {
     pub inp_mirror int
     pub btn_mirror_apply int
     pub sw_auto_check int
+    pub btn_upd_sys int
     pub btn_copy_cli int
     pub btn_about int
     pub btn_sponsor int
@@ -79,6 +80,7 @@ pub fn prefs_update_host_empty() PrefsUpdateHost {
         inp_mirror: 0,
         btn_mirror_apply: 0,
         sw_auto_check: 0,
+        btn_upd_sys: 0,
         btn_copy_cli: 0,
         btn_about: 0,
         btn_sponsor: 0,
@@ -285,24 +287,25 @@ pub fn prefs_build_tab5(s $&widgets.Screen, h $&PrefsWidgetHost, app &PromptApp,
     }
     w_place(s, u.btn_rollback, ug, 36.0 + (bw + 10.0) * 2.0, 214.0, bw, 32.0)
 
-    // Card 2: Mirror & auto-check
+    // Card 2: Global update policy (read-only, managed by Assets system.xun)
     c2 := w_card(s)
     prend.patch_group_card(s, c2, th)
     w_place(s, c2, ug, 20.0, 266.0, iw, 102.0)
 
-    _ := w_label(s, ug, pi18n.tr(loc, "upd_mirror_lbl"), 11.5, true, 600, th.muted_rgb, 0.0, 36.0, 274.0, iw - 32.0, 18.0)
-    u.inp_mirror = w_input(s, app.upd.mirror_buf + "")
-    w_place(s, u.inp_mirror, ug, 36.0, 298.0, iw - 186.0, 30.0)
-
-    u.btn_mirror_apply = w_vbtn(s, draw.ICON_CHECK, pi18n.tr(loc, "upd_mirror_apply"))
-    s.set_button_variant(u.btn_mirror_apply, widgets.BUTTON_SECONDARY) >>> (e) {
+    _ := w_label(s, ug, pi18n.tr3(loc, "全局更新源（由 Assets 统一管理）", "グローバル更新設定 (Assets)", "Global Update Policy (Assets system.xun)"), 11.5, true, 600, th.muted_rgb, 0.0, 36.0, 274.0, iw - 32.0, 18.0)
+    $mir_disp := "GitHub Official (" + plat.GITHUB_REPO + ")"
+    if app.cfg.update_mirror.len > 0 { mir_disp = app.cfg.update_mirror + "" }
+    ac_disp := pcore.sel_s(app.cfg.auto_check_updates, pi18n.tr3(loc, "启动自动检查: 开启", "自動確認: ON", "Auto-check: ON"), pi18n.tr3(loc, "启动自动检查: 关闭", "自動確認: OFF", "Auto-check: OFF"))
+    _ := w_label(s, ug, shorten_display_tail(&(mir_disp + "  ·  " + ac_disp), 82), 11.5, true, 500, th.fg_rgb, 0.0, 36.0, 298.0, iw - 32.0, 24.0)
+    u.inp_mirror = 0
+    u.btn_mirror_apply = 0
+    u.sw_auto_check = 0
+    u.btn_upd_sys = w_vbtn(s, draw.ICON_SETTINGS, pi18n.tr3(loc, "在 Assets 中配置更新源", "Assets で更新設定を開く", "Configure in Assets"))
+    s.set_button_variant(u.btn_upd_sys, widgets.BUTTON_SECONDARY) >>> (e) {
         _ := e.msg()
         <<
     }
-    w_place(s, u.btn_mirror_apply, ug, fw - 170.0, 298.0, 134.0, 30.0)
-
-    u.sw_auto_check = w_switch(s, pi18n.tr(loc, "upd_auto_check"), app.cfg.auto_check_updates)
-    w_place(s, u.sw_auto_check, ug, 36.0, 334.0, 360.0, 28.0)
+    w_place(s, u.btn_upd_sys, ug, 36.0, 328.0, 248.0, 30.0)
 
     // Card 3: CLI helper
     c3 := w_card(s)
@@ -377,12 +380,7 @@ pub fn prefs_sync_tab5(app $&PromptApp, th &pcore.TermTheme) {
     w_set_enabled(s, u.btn_check, !is_xuos && !busy)
     w_set_enabled(s, u.btn_install, can_install)
     w_set_enabled(s, u.btn_rollback, can_rollback)
-    w_set_enabled(s, u.btn_mirror_apply, !is_xuos)
-    w_set_enabled(s, u.sw_auto_check, !is_xuos)
-    w_set_toggle(s, u.sw_auto_check, app.cfg.auto_check_updates)
-    if !app.upd.mirror_editing {
-        w_set_val(s, u.inp_mirror, app.upd.mirror_buf + "")
-    }
+    w_set_enabled(s, u.btn_upd_sys, !is_xuos)
 }
 
 pub fn prefs_handle_action_tab5(app $&PromptApp, act &widgets.Action) bool {
@@ -401,20 +399,12 @@ pub fn prefs_handle_action_tab5(app $&PromptApp, act &widgets.Action) bool {
         app.start_update_rollback()
         << true
     }
-    if id == u.inp_mirror && (kind == widgets.ACTION_SUBMIT || kind == widgets.ACTION_CHANGE) {
-        app.upd.mirror_editing = true
-        if kind == widgets.ACTION_SUBMIT {
-            app.apply_update_mirror_input()
+    if id == u.btn_upd_sys && kind == widgets.ACTION_ACTIVATE {
+        if plat.platform_open_system_settings() {
+            app.show_toast("Assets", "Opened Xu System Settings")
+        } else {
+            app.show_toast("Assets", "Run: assets --settings")
         }
-        << true
-    }
-    if id == u.btn_mirror_apply && kind == widgets.ACTION_ACTIVATE {
-        app.apply_update_mirror_input()
-        << true
-    }
-    if id == u.sw_auto_check && kind == widgets.ACTION_CHANGE {
-        app.cfg.auto_check_updates = act.value > 0.5
-        app.mark_config_changed()
         << true
     }
     if id == u.btn_copy_cli && kind == widgets.ACTION_ACTIVATE {

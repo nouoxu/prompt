@@ -163,11 +163,21 @@ fn apply_system_xun_defaults(cfg $&pcore.PromptConfig, raw &string) {
             else if vl == "dark" { cfg.theme_name = "obsidian-dark" }
         } else if k == "font_size" {
             cfg.font_size = pcore.clamp_i(pcore.parse_int_def(&v, cfg.font_size), 10, 36)
-        } else if k == "locale" && v.len > 0 && !cfg.locale_explicit {
+        } else if k == "font_family" && v.len > 0 && vl != "default" {
+            cfg.font_family = v
+        } else if k == "locale" && v.len > 0 {
             cfg.locale_tag = v
             cfg.locale_explicit = true
+        } else if k == "update_mirror" {
+            cfg.update_mirror = v
+        } else if k == "auto_check_updates" {
+            cfg.auto_check_updates = vl == "true" || vl == "1" || vl == "yes" || vl == "on"
         }
     }
+}
+
+pub fn apply_system_config_override(cfg $&pcore.PromptConfig, raw &string) {
+    apply_system_xun_defaults(cfg, raw)
 }
 
 fn load_system_xun_raw() string {
@@ -212,7 +222,8 @@ pub fn platform_load_config_at(explicit_path string) pcore.PromptConfig {
         }
     }
     $cfg := pcore.parse_config_xun(&raw)
-    if raw.len == 0 {
+    if exp.len == 0 {
+        // assets/system.xun strictly wins for unified keys (locale, theme, font, updates)
         apply_system_xun_defaults($&cfg, &sys_raw)
     }
     cfg.config_path = chosen_path
