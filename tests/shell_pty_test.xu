@@ -84,10 +84,11 @@ fn test_phase3_xush_language_engine(s $&TestSuite) {
     base_tmp := plat.platform_temp_dir()
     xush_sub := "prompt_xush_suite_" + str(os.getpid())
     tmp_dir := plat.plat_join_path(&base_tmp, &xush_sub)
+    want_tmp := psh.normalize_dir_path(&base_tmp, &tmp_dir)
     $env := psh.shell_env_new(base_tmp + "")
     _ := env.eval_line(&("rm -rf " + tmp_dir + "; mkdir -p " + tmp_dir), false)
     _ := env.eval_line(&("cd " + tmp_dir), false)
-    s.check(env.cwd == tmp_dir, "xush mkdir -p and cd entered sandbox directory")
+    s.check(env.cwd == want_tmp, "xush mkdir -p and cd entered sandbox directory")
 
     // Multi-stage pipeline: printf | grep -i | wc -l
     r_pipe := env.eval_line(&"printf 'alpha\\nbeta\\nALPHA\\ngamma\\n' | grep -i alpha | wc -l", false)
@@ -130,7 +131,7 @@ fn test_phase3_xush_language_engine(s $&TestSuite) {
     _ := env.eval_line(&"mkdir -p sub1; pushd sub1 > /dev/null", false)
     in_sub := pcore.ends_with(&env.cwd, "/sub1") || pcore.ends_with(&env.cwd, "\\sub1")
     _ := env.eval_line(&"popd > /dev/null", false)
-    s.check(in_sub && env.cwd == tmp_dir, "pushd and popd directory stack")
+    s.check(in_sub && env.cwd == want_tmp, "pushd and popd directory stack")
 
     // ls -l / -ln / -lh / -ld / symlink metadata (owner, group, mode, nlink, size, target)
     if plat.platform_is_hosted() {
@@ -229,7 +230,8 @@ fn test_phase4_completion_and_zle(s $&TestSuite) {
     s.check(c_exp.common_suffix == "SION=", "`export PROMPT_VER<TAB>` appends `=` for variable assignment")
 
     c_cd := pcomp.complete_line(&env, &"cd ", 3)
-    s.check(c_cd.candidates.len == 1 && c_cd.candidates[0] == "docs_dir/", "`cd <TAB>` filters strictly to directories")
+    want_cd_cand := pcore.sel_s(xu_target_os() == plat.PLAT_WINDOWS, "docs_dir\\", "docs_dir/")
+    s.check(c_cd.candidates.len == 1 && c_cd.candidates[0] == want_cd_cand, "`cd <TAB>` filters strictly to directories")
 
     c_cat := pcomp.complete_line(&env, &"cat no", 6)
     s.check(c_cat.common_suffix == "te_file.txt ", "`cat no<TAB>` completes regular file path")
