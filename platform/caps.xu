@@ -13,7 +13,7 @@ pub const WIN_BTN_CLOSE = 0
 pub const WIN_BTN_MIN = 1
 pub const WIN_BTN_MAX = 2
 pub const WIN_BTN_PIN = 3
-pub const WIN_CTRL_MARGIN = 3
+pub const WIN_CTRL_MARGIN = 7
 
 pub struct WindowControlPolicy {
     pub show_min bool
@@ -252,17 +252,17 @@ pub fn win_ctrl_cluster_bounds(p &WindowControlPolicy, wx int, wy int, out_x0 $&
 
 pub fn win_ctrl_left_inset(p &WindowControlPolicy) int {
     _ := p
-    << 47
+    << 51
 }
 
 pub fn win_ctrl_drag_excl_left(p &WindowControlPolicy) int {
     _ := p
-    << 39
+    << 43
 }
 
 pub fn win_ctrl_nchittest_right(p &WindowControlPolicy) int {
     _ := p
-    << 39
+    << 43
 }
 
 pub fn win_ctrl_hit_btn(p &WindowControlPolicy, wx int, wy int, mx int, my int) int {

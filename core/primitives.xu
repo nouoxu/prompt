@@ -2,16 +2,16 @@
 
 #strings
 
-pub const PROMPT_VERSION = "0.3.17"
+pub const PROMPT_VERSION = "0.3.18"
 pub const PROMPT_BUNDLE_ID = "org.xulang.prompt"
 pub const PROMPT_NAME = "Prompt"
 pub const PROMPT_NAME_ZH = "令台"
 
 pub const DEF_WIN_W = 1120
 pub const DEF_WIN_H = 720
-pub const TITLEBAR_H = 38
+pub const TITLEBAR_H = 46
 pub const TABBAR_H = 34
-pub const STATUSBAR_H = 26
+pub const STATUSBAR_H = 32
 
 pub const MOD_SHIFT = 1
 pub const MOD_CTRL = 2

@@ -61,7 +61,7 @@ fn pw_nchittest_wndproc(hwnd c_ptr, msg u32, wp u64, lp i64) i64 {
                             ly := pw_lp_high_i16(lp) - pw_read_i32(rc, 4)
                             ffi.free(rc)
                             pol := platform_win_ctrl_policy()
-                            if ly >= 0 && ly < 38 && lx >= 0 && lx < win_ctrl_nchittest_right(&pol) {
+                            if ly >= 0 && ly < 46 && lx >= 0 && lx < win_ctrl_nchittest_right(&pol) {
                                 << 1
                             }
                         } else {

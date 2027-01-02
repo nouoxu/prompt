@@ -1,12 +1,12 @@
 @prompt/core
 
-// Official XUOS VI Manual v2.6.0 Brand Palette
-pub const XU_BRAND_500 = 0xE11D48
-pub const XU_BRAND_GLOW = 0xFF385C
-pub const XU_AMBER = 0xF59E0B
-pub const XU_SUCCESS = 0x10B981
+// Official XUUI 0.2.1 Neutral Obsidian / Pure Paper + Cinnabar Palette
+pub const XU_BRAND_500 = 0xDC1A45
+pub const XU_BRAND_GLOW = 0xE11D48
+pub const XU_AMBER = 0xFBBF24
+pub const XU_SUCCESS = 0x34D399
 pub const XU_SKY = 0x38BDF8
-pub const XU_VIOLET = 0xA855F7
+pub const XU_VIOLET = 0xC084FC
 
 pub struct TermTheme {
     pub is_dark bool
@@ -60,14 +60,14 @@ pub fn theme_obsidian_dark() TermTheme {
         is_dark: true,
         name: "obsidian-dark",
         label: "Obsidian Dark",
-        canvas_bg: 0x0A090D,
-        surface_bg: 0x121018,
-        elevated_bg: 0x1A1824,
-        border_rgb: 0x2A2738,
-        fg_rgb: 0xF8FAFC,
-        muted_rgb: 0x94A3B8,
-        cursor_rgb: XU_BRAND_GLOW,
-        selection_bg: 0x312B4A,
+        canvas_bg: 0x09090B,
+        surface_bg: 0x111114,
+        elevated_bg: 0x18181B,
+        border_rgb: 0x27272A,
+        fg_rgb: 0xF4F4F5,
+        muted_rgb: 0xA1A1AA,
+        cursor_rgb: 0xFB7185,
+        selection_bg: 0x3B121E,
         accent_rgb: XU_BRAND_500,
         ansi16: [16]int{
             0x181622, 0xF43F5E, 0x10B981, 0xF59E0B,
@@ -83,15 +83,15 @@ pub fn theme_paper_light() TermTheme {
         is_dark: false,
         name: "paper-light",
         label: "Paper Light",
-        canvas_bg: 0xF1F3F5,
+        canvas_bg: 0xFAFAFA,
         surface_bg: 0xFFFFFF,
-        elevated_bg: 0xFAF9F6,
-        border_rgb: 0xCBD5E1,
-        fg_rgb: 0x111827,
-        muted_rgb: 0x64748B,
-        cursor_rgb: XU_BRAND_500,
-        selection_bg: 0xFCE7F3,
-        accent_rgb: XU_BRAND_500,
+        elevated_bg: 0xF4F4F5,
+        border_rgb: 0xE4E4E7,
+        fg_rgb: 0x09090B,
+        muted_rgb: 0x52525B,
+        cursor_rgb: 0xBE123C,
+        selection_bg: 0xFFE4E6,
+        accent_rgb: 0xBE123C,
         ansi16: [16]int{
             0x1E293B, 0xE11D48, 0x059669, 0xD97706,
             0x0284C7, 0x9333EA, 0x0D9488, 0xE2E8F0,
