@@ -733,27 +733,28 @@ fn test_lifted_connected_tabs(s $&TestSuite) {
     app.panes[0].term.osc.window_title = ""
     s.check(app.resolved_tab_title(0) == "prompt", "lifted tab uses concise directory basename 'prompt'")
 
-    // Render and check content-fitted tab width & seamless bottom opening
+    // Content-fitted tab width & unified centered capsule tab + canvas
     app.needs_full_redraw = true
     app.render($&raster, $&fonts)
     s.check(app.tab_hit_ws.len == 1 && app.tab_hit_ws[0] >= 96 && app.tab_hit_ws[0] <= 140, "single short tab fits tightly (96..140px) without dead empty void")
-    seam_y := pcore.TITLEBAR_H + pcore.TABBAR_H - 1
+    lift_y := pcore.TITLEBAR_H + (pcore.TABBAR_H - 26) / 2
     below_y := pcore.TITLEBAR_H + pcore.TABBAR_H + 2
-    seam_px := read_raster_pixel_u32($&raster, app.tab_hit_xs[0] + 20, seam_y)
+    tab_px := read_raster_pixel_u32($&raster, app.tab_hit_xs[0] + 6, lift_y + 4)
+    ind_px := read_raster_pixel_u32($&raster, app.tab_hit_xs[0] + 20, lift_y + 24)
     below_px := read_raster_pixel_u32($&raster, app.tab_hit_xs[0] + 20, below_y)
     expected_opaque := (0xFF << 24) | (app.theme.canvas_bg & 0x00FFFFFF)
-    s.check(seam_px == expected_opaque && below_px == expected_opaque, "active lifted tab bottom seam merges continuously into opaque canvas_bg")
-
-    // Translucent mode (including deep 25% translucency) preserves matching alpha across active tab opening and canvas
+    s.check(tab_px == expected_opaque && below_px == expected_opaque && ind_px != expected_opaque, "active capsule tab interior matches opaque canvas_bg with bottom accent indicator")
+    // Deep 25% translucency preserved on canvas & tab bar track
     deep_cfg := pcore.parse_config_xun(&"background_opacity_pct = 25\n")
     app.cfg.background_opacity_pct = deep_cfg.background_opacity_pct
     app.needs_full_redraw = true
     app.render($&raster, $&fonts)
     ws_alpha := pcore.clamp_i((25 * 255) / 100, 25, 255)
     expected_alpha := (ws_alpha << 24) | (app.theme.canvas_bg & 0x00FFFFFF)
-    t_seam_px := read_raster_pixel_u32($&raster, app.tab_hit_xs[0] + 20, seam_y)
+    t_tab_px := read_raster_pixel_u32($&raster, app.tab_hit_xs[0] + 6, lift_y + 4)
+    t_track_px := read_raster_pixel_u32($&raster, app.tab_plus_hit_x + 40, pcore.TITLEBAR_H + 4)
     t_below_px := read_raster_pixel_u32($&raster, app.tab_hit_xs[0] + 20, below_y)
-    s.check(deep_cfg.background_opacity_pct == 25 && ws_alpha == 63 && t_seam_px == expected_alpha && t_below_px == expected_alpha, "deep 25% translucency accepted and preserved across lifted tab seam and canvas")
+    s.check(deep_cfg.background_opacity_pct == 25 && ws_alpha == 63 && t_below_px == expected_alpha && (t_tab_px & 0x00FFFFFF) == (app.theme.canvas_bg & 0x00FFFFFF) && ((t_track_px >> 24) & 0xFF) < 255, "deep 25% translucency accepted and preserved on canvas and tab bar track")
 
     // Clicking '+' adds a tab; duplicate basenames disambiguate with parent/base; clicking 'x' closes tab
     plus_cx := app.tab_plus_hit_x + 12

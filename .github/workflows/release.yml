@@ -186,15 +186,15 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ${{ runner.temp }}/assets
-          key: assets-0.1.1-6c48439065ec
+          key: assets-0.1.4-94fbe5b56649
 
       - name: Install verified shared assets
         run: |
           ASSETS_DIR="$RUNNER_TEMP/assets"
           if [ ! -f "$ASSETS_DIR/manifest.xun" ]; then
             mkdir -p "$ASSETS_DIR"
-            curl -fsSL "https://github.com/nouoxu/assets/releases/download/v0.1.1/assets-0.1.1.tar.gz" -o "$RUNNER_TEMP/assets.tar.gz"
-            python3 -c 'import hashlib, pathlib, sys; h=hashlib.sha256(pathlib.Path(sys.argv[1]).read_bytes()).hexdigest(); assert h=="6c48439065ec9bab069ae9dd5c871ab0bff41894fbc0aa629a6e6640bae89f60", h' "$RUNNER_TEMP/assets.tar.gz"
+            curl -fsSL "https://github.com/nouoxu/assets/releases/download/v0.1.4/assets-0.1.4.tar.gz" -o "$RUNNER_TEMP/assets.tar.gz"
+            python3 -c 'import hashlib, pathlib, sys; h=hashlib.sha256(pathlib.Path(sys.argv[1]).read_bytes()).hexdigest(); assert h=="94fbe5b566496ae2e9ed6838434dadcb0dd3a3cf2b079268cc3f8e73a36069d1", h' "$RUNNER_TEMP/assets.tar.gz"
             python3 -c 'import sys, tarfile; tarfile.open(sys.argv[1], "r:gz").extractall(sys.argv[2])' "$RUNNER_TEMP/assets.tar.gz" "$ASSETS_DIR"
           fi
           echo "XU_ASSETS_DIR=$ASSETS_DIR" >> "$GITHUB_ENV"
