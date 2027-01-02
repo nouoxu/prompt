@@ -1,5 +1,5 @@
 id = "org.xulang.prompt"
-version = "0.3.20"
+version = "0.3.21"
 name = "Prompt"
 name.zh-CN = "令台"
 name.ja-JP = "Prompt"

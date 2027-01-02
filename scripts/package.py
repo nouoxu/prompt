@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import argparse
+import gzip
 import hashlib
+import io
 import json
 import os
 from pathlib import Path
@@ -177,6 +179,28 @@ def macos_pkg_name(version: str, target: str) -> str:
 
 def windows_installer_name(version: str, target: str) -> str:
     return f"Prompt-{version}-{target}-setup.exe"
+
+
+LINUX_ARCH_MAP = {
+    "linux-x64": ("amd64", "x86_64"),
+    "linux-arm64": ("arm64", "aarch64"),
+    "linux-riscv64": ("riscv64", "riscv64"),
+    "linux-loongarch64": ("loong64", "loongarch64"),
+}
+
+
+def linux_installer_name(version: str, target: str) -> str:
+    return f"Prompt-{version}-{target}-setup"
+
+
+def linux_deb_name(version: str, target: str) -> str:
+    deb_arch, _ = LINUX_ARCH_MAP[target]
+    return f"prompt_{version}_{deb_arch}.deb"
+
+
+def linux_rpm_name(version: str, target: str) -> str:
+    _, rpm_arch = LINUX_ARCH_MAP[target]
+    return f"prompt-{version}-1.{rpm_arch}.rpm"
 
 
 def verify_pe_xupack_installer(setup_exe: Path, target: str, xu_bin: str, env: dict[str, str]) -> None:
@@ -525,6 +549,253 @@ def build_macos_app(
             print(f"PASS: Created macOS installer package {pkg_out.name}")
 
 
+def _write_ar_archive(out_path: Path, members: list[tuple[str, bytes]]) -> None:
+    chunks = [b"!<arch>\n"]
+    for name, data in members:
+        header = f"{name:<16}{0:<12}{0:<6}{0:<6}{0o100644:<8o}{len(data):<10}`\n".encode("ascii")
+        chunks.append(header)
+        chunks.append(data)
+        if len(data) % 2 == 1:
+            chunks.append(b"\n")
+    out_path.write_bytes(b"".join(chunks))
+
+
+def _tar_gz_root_dir(src_dir: Path, skip_top: set[str] | None = None) -> bytes:
+    buf = io.BytesIO()
+    with tarfile.open(fileobj=buf, mode="w", format=tarfile.GNU_FORMAT) as tf:
+        for p in sorted(src_dir.rglob("*")):
+            rel = p.relative_to(src_dir)
+            if skip_top and rel.parts[0] in skip_top:
+                continue
+            arc = "./" + rel.as_posix()
+            st = p.lstat()
+            ti = tarfile.TarInfo(name=arc)
+            ti.uid = 0
+            ti.gid = 0
+            ti.uname = "root"
+            ti.gname = "root"
+            ti.mtime = 0
+            if p.is_symlink():
+                ti.type = tarfile.SYMTYPE
+                ti.linkname = os.readlink(p)
+                ti.mode = 0o777
+                tf.addfile(ti)
+            elif p.is_dir():
+                ti.type = tarfile.DIRTYPE
+                ti.mode = 0o755
+                tf.addfile(ti)
+            elif p.is_file():
+                data = p.read_bytes()
+                ti.type = tarfile.REGTYPE
+                ti.size = len(data)
+                ti.mode = 0o755 if (st.st_mode & 0o111) else 0o644
+                tf.addfile(ti, io.BytesIO(data))
+    out = io.BytesIO()
+    with gzip.GzipFile(filename="", mode="wb", fileobj=out, mtime=0) as gz:
+        gz.write(buf.getvalue())
+    return out.getvalue()
+
+
+def _populate_linux_fhs(stage_dir: Path, pkg_root: Path) -> None:
+    if pkg_root.exists():
+        shutil.rmtree(pkg_root)
+    lib_dir = pkg_root / "usr/lib/prompt"
+    usr_bin = pkg_root / "usr/bin"
+    apps_dir = pkg_root / "usr/share/applications"
+    icon_svg_dir = pkg_root / "usr/share/icons/hicolor/scalable/apps"
+    icon_png_dir = pkg_root / "usr/share/icons/hicolor/256x256/apps"
+    doc_dir = pkg_root / "usr/share/doc/prompt"
+    for d in (lib_dir, usr_bin, apps_dir, icon_svg_dir, icon_png_dir, doc_dir):
+        d.mkdir(parents=True, exist_ok=True)
+    dst_prompt = lib_dir / "prompt"
+    shutil.copy2(stage_dir / "prompt", dst_prompt)
+    dst_prompt.chmod(0o755)
+    (usr_bin / "prompt").symlink_to("../lib/prompt/prompt")
+    if (stage_dir / "xush").is_file():
+        dst_xush = lib_dir / "xush"
+        shutil.copy2(stage_dir / "xush", dst_xush)
+        dst_xush.chmod(0o755)
+        (usr_bin / "xush").symlink_to("../lib/prompt/xush")
+    if (stage_dir / "assets").is_dir():
+        shutil.copytree(stage_dir / "assets", lib_dir / "assets")
+    if (stage_dir / "config.xun").is_file():
+        shutil.copy2(stage_dir / "config.xun", lib_dir / "config.xun")
+    svg = ROOT / "site/assets/prompt_mark.svg"
+    if svg.is_file():
+        shutil.copy2(svg, icon_svg_dir / "org.xulang.prompt.svg")
+    png = ROOT / "assets/logo.png"
+    if png.is_file():
+        shutil.copy2(png, icon_png_dir / "org.xulang.prompt.png")
+    desktop = (
+        "[Desktop Entry]\n"
+        "Type=Application\n"
+        "Name=Prompt\n"
+        "GenericName=Terminal Emulator\n"
+        "Comment=Pure-Xu GPU/Framebuffer Terminal Emulator & xush Shell\n"
+        "Exec=/usr/bin/prompt %U\n"
+        "Icon=org.xulang.prompt\n"
+        "Terminal=false\n"
+        "Categories=System;TerminalEmulator;\n"
+    )
+    (apps_dir / "org.xulang.prompt.desktop").write_text(desktop, encoding="utf-8")
+    for doc in ("LICENSE", "README.md", "README.zh-CN.md", "REFERENCES.md"):
+        p = ROOT / doc
+        if p.is_file():
+            shutil.copy2(p, doc_dir / doc)
+
+
+def build_linux_installer(out_dir: Path, target: str, version: str, stage_dir: Path, make_archive: bool) -> Path:
+    xu_bin = find_xu_compiler()
+    env = xu_build_env()
+    setup_bin = (out_dir / linux_installer_name(version, target)).resolve()
+    with tempfile.TemporaryDirectory(prefix="prompt-linux-setup-") as tmp:
+        payload_dir = Path(tmp) / "payload"
+        shutil.copytree(
+            stage_dir,
+            payload_dir,
+            ignore=shutil.ignore_patterns("install-desktop.sh", "prompt.desktop"),
+        )
+        cmd = [
+            xu_bin, "setup", "pack", str((ROOT / "setup.xun").resolve()),
+            "--version", version,
+            "--target", target,
+            "--format", "bin",
+            "--source", str(payload_dir.resolve()),
+            "--icon", str((ROOT / "assets/logo.png").resolve()),
+            "--license", str((ROOT / "LICENSE").resolve()),
+            "--path-dir", "",
+            "--bin", "prompt",
+        ]
+        if (payload_dir / "xush").is_file():
+            cmd.extend(["--bin", "xush"])
+        cmd.extend(["-o", str(setup_bin)])
+        subprocess.run(cmd, cwd=ROOT, env=env, check=True)
+    setup_bin.chmod(0o755)
+    res = subprocess.run(
+        [xu_bin, "setup", "inspect", str(setup_bin), "--verify", "--json"],
+        cwd=ROOT,
+        env=env,
+        capture_output=True,
+        text=True,
+    )
+    if res.returncode != 0:
+        raise SystemExit(
+            f"xu setup inspect --verify failed (rc={res.returncode}) for {setup_bin}:\n"
+            f"{res.stdout}\n{res.stderr}"
+        )
+    stdout = res.stdout.strip()
+    if stdout.startswith("{"):
+        info = json.loads(stdout)
+        verify_msg = str(info.get("verify", ""))
+        if not verify_msg.startswith("OK"):
+            raise SystemExit(f"xu setup inspect verification failed for {setup_bin}: {verify_msg!r}")
+    if make_archive:
+        write_sha256_entry(out_dir / "SHA256SUMS.txt", setup_bin)
+    print(f"PASS: Created Linux installer {setup_bin.name}")
+    return setup_bin
+
+
+def build_deb(out_dir: Path, target: str, version: str, stage_dir: Path, make_archive: bool) -> Path:
+    deb_arch, _ = LINUX_ARCH_MAP[target]
+    deb_path = out_dir / linux_deb_name(version, target)
+    with tempfile.TemporaryDirectory(prefix="prompt-deb-") as tmp:
+        pkg_root = Path(tmp) / "pkg"
+        _populate_linux_fhs(stage_dir, pkg_root)
+        total_bytes = sum(p.stat().st_size for p in pkg_root.rglob("*") if p.is_file() and not p.is_symlink())
+        installed_kb = max(1, (total_bytes + 1023) // 1024)
+        debian_dir = pkg_root / "DEBIAN"
+        debian_dir.mkdir(parents=True, exist_ok=True)
+        control = (
+            "Package: prompt\n"
+            f"Version: {version}\n"
+            "Section: utils\n"
+            "Priority: optional\n"
+            f"Architecture: {deb_arch}\n"
+            f"Installed-Size: {installed_kb}\n"
+            "Recommends: xu-assets\n"
+            "Maintainer: Xu Language Project <nouoxu@gmail.com>\n"
+            "Homepage: https://prompt.xulang.org\n"
+            "Description: Pure-Xu GPU Terminal Emulator & xush Shell\n"
+            " Standalone native terminal emulator with VT500 state engine,\n"
+            " split panes, tabs, and the integrated xush shell.\n"
+        )
+        (debian_dir / "control").write_text(control, encoding="utf-8")
+        if shutil.which("dpkg-deb"):
+            subprocess.run(["dpkg-deb", "--root-owner-group", "--build", str(pkg_root), str(deb_path)], check=True)
+        else:
+            ctrl_tgz = _tar_gz_root_dir(debian_dir)
+            data_tgz = _tar_gz_root_dir(pkg_root, skip_top={"DEBIAN"})
+            _write_ar_archive(
+                deb_path,
+                [
+                    ("debian-binary", b"2.0\n"),
+                    ("control.tar.gz", ctrl_tgz),
+                    ("data.tar.gz", data_tgz),
+                ],
+            )
+    if make_archive:
+        write_sha256_entry(out_dir / "SHA256SUMS.txt", deb_path)
+    print(f"PASS: Created Debian package {deb_path.name}")
+    return deb_path
+
+
+def build_rpm(out_dir: Path, target: str, version: str, stage_dir: Path, make_archive: bool) -> Path:
+    if not shutil.which("rpmbuild"):
+        raise SystemExit("rpmbuild not found; install rpm package first")
+    _, rpm_arch = LINUX_ARCH_MAP[target]
+    rpm_path = out_dir / linux_rpm_name(version, target)
+    with tempfile.TemporaryDirectory(prefix="prompt-rpm-") as tmp:
+        topdir = Path(tmp) / "rpmbuild"
+        for sub in ("BUILD", "BUILDROOT", "RPMS", "SOURCES", "SPECS", "SRPMS"):
+            (topdir / sub).mkdir(parents=True, exist_ok=True)
+        pkg_root = topdir / "SOURCES/root"
+        _populate_linux_fhs(stage_dir, pkg_root)
+        file_lines = [
+            "/" + p.relative_to(pkg_root).as_posix()
+            for p in sorted(pkg_root.rglob("*"))
+            if p.is_file() or p.is_symlink()
+        ]
+        spec_lines = [
+            "%global debug_package %{nil}",
+            "%define __os_install_post %{nil}",
+            "%define _binaries_in_noarch_packages_terminate_build 0",
+            "AutoReqProv: no",
+            "Name: prompt",
+            f"Version: {version}",
+            "Release: 1",
+            "Summary: Pure-Xu GPU Terminal Emulator & xush Shell",
+            "License: MIT",
+            "URL: https://prompt.xulang.org",
+            "Recommends: xu-assets",
+            "",
+            "%description",
+            "Standalone native terminal emulator with VT500 state engine,",
+            "split panes, tabs, and the integrated xush shell.",
+            "",
+            "%install",
+            f"cp -a {pkg_root}/. %{{buildroot}}/",
+            "",
+            "%files",
+            "%dir /usr/lib/prompt",
+            "%dir /usr/share/doc/prompt",
+            *file_lines,
+        ]
+        spec_path = topdir / "SPECS/prompt.spec"
+        spec_path.write_text("\n".join(spec_lines) + "\n", encoding="utf-8")
+        subprocess.run(
+            ["rpmbuild", "--define", f"_topdir {topdir}", "--target", f"{rpm_arch}-linux", "-bb", str(spec_path)],
+            check=True,
+        )
+        built = sorted((topdir / "RPMS").rglob("*.rpm"))
+        if not built:
+            raise SystemExit("rpmbuild produced no .rpm output")
+        shutil.copy2(built[0], rpm_path)
+    if make_archive:
+        write_sha256_entry(out_dir / "SHA256SUMS.txt", rpm_path)
+    print(f"PASS: Created RPM package {rpm_path.name}")
+    return rpm_path
+
+
 def build_portable_dist(
     out_dir: Path,
     target: str,
@@ -534,6 +805,9 @@ def build_portable_dist(
     make_archive: bool,
     windows_installer: bool = False,
     stub_path: Path | None = None,
+    linux_installer: bool = False,
+    deb: bool = False,
+    rpm: bool = False,
 ) -> None:
     bin_name, _, xush_name, _ = TARGET_BINS[target]
     with tempfile.TemporaryDirectory(prefix="prompt-portable-stage-") as tmp:
@@ -625,13 +899,19 @@ echo "Installed Prompt to $APP_DIR (launcher: $APPS_DIR/prompt.desktop)"
             print(f"PASS: Staged portable directory at {stage}")
         if windows_installer:
             build_windows_installer(out_dir, target, version, stage, make_archive, stub_path)
+        if linux_installer:
+            build_linux_installer(out_dir, target, version, stage, make_archive)
+        if deb:
+            build_deb(out_dir, target, version, stage, make_archive)
+        if rpm:
+            build_rpm(out_dir, target, version, stage, make_archive)
 
 
 def is_release_asset_file(path: Path) -> bool:
     name = path.name
     if name in {"SHA256SUMS.txt", "RELEASE_NOTES.md", "validation.json"}:
         return False
-    if name.endswith((".tar.gz", ".zip", ".dmg", ".pkg", ".exe", ".xex")):
+    if name.endswith((".tar.gz", ".zip", ".dmg", ".pkg", ".deb", ".rpm", ".exe", ".xex", "-setup")):
         return True
     return name.startswith(("prompt-", "xush-"))
 
@@ -681,6 +961,10 @@ def assemble_release(
             bundle_rows.append((f"{lbl} App Bundle", macos_app_archive_name(version, t)))
         elif t.startswith("windows-"):
             direct_rows.append((f"{lbl} Installer", windows_installer_name(version, t)))
+        elif t.startswith("linux-"):
+            direct_rows.append((f"{lbl} Setup Installer", linux_installer_name(version, t)))
+            direct_rows.append((f"{lbl} Debian Package", linux_deb_name(version, t)))
+            direct_rows.append((f"{lbl} RPM Package", linux_rpm_name(version, t)))
         direct_rows.append((f"{lbl} (`prompt`)", standalone_prompt_name(t)))
         xn = standalone_xush_name(t)
         if xn is not None:
@@ -783,6 +1067,10 @@ def main() -> int:
     parser.add_argument("--out-dir", type=Path, default=ROOT / "build" / "dist", help="Output distribution directory")
     parser.add_argument("--macos-app", action="store_true", help="Build Prompt.app, .dmg, .pkg, and -app.tar.gz")
     parser.add_argument("--windows-installer", action="store_true", help="Build Windows XUPACK02 setup.exe installer via xu setup pack")
+    parser.add_argument("--linux-installer", action="store_true", help="Build single-file Linux XUPACK02 setup installer via xu setup pack")
+    parser.add_argument("--deb", action="store_true", help="Build Linux Debian (.deb) package")
+    parser.add_argument("--rpm", action="store_true", help="Build Linux RPM (.rpm) package")
+    parser.add_argument("--linux-packages", action="store_true", help="Build Linux setup installer, .deb, and .rpm")
     parser.add_argument("--stub", type=Path, default=None, help="Optional explicit xu-setup stub path for --windows-installer")
     parser.add_argument("--keep-app", type=Path, default=None, help="Optional local path to preserve Prompt.app copy")
     parser.add_argument("--standalone", action="store_true", help="Stage direct standalone prompt/xush executables")
@@ -837,6 +1125,11 @@ def main() -> int:
 
     if args.windows_installer and not target.startswith("windows-"):
         raise SystemExit("--windows-installer requires a windows-* target")
+    linux_installer = args.linux_installer or args.linux_packages
+    deb = args.deb or args.linux_packages
+    rpm = args.rpm or args.linux_packages
+    if (linux_installer or deb or rpm) and not target.startswith("linux-"):
+        raise SystemExit("--linux-installer/--deb/--rpm/--linux-packages require a linux-* target")
     if args.standalone or args.archive:
         stage_standalone_binaries(out_dir, target, prompt_bin, xush_bin, args.archive)
     build_portable_dist(
@@ -848,6 +1141,9 @@ def main() -> int:
         args.archive,
         windows_installer=args.windows_installer,
         stub_path=args.stub.resolve() if args.stub else None,
+        linux_installer=linux_installer,
+        deb=deb,
+        rpm=rpm,
     )
     if args.macos_app:
         if not target.startswith("macos-"):
