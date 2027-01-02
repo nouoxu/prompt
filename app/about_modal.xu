@@ -7,43 +7,51 @@ prend #prompt/render
 
 pub const SUPPORT_EMAIL = "nouoxu@gmail.com"
 pub const SPONSOR_KOFI_URL = "https://ko-fi.com/ripetap"
+pub const ABOUT_W = 580
+pub const ABOUT_H = 364
+const ABOUT_HDR_H = 44
 
-fn about_rect(a &PromptApp, out_x $&int, out_y $&int, out_w $&int, out_h $&int) {
-    mw := 468
-    mh := 270
-    *out_w = mw
-    *out_h = mh
-    *out_x = (a.width - mw) / 2
-    *out_y = (a.height - mh) / 2
+fn ab_is_zh(a &PromptApp) bool {
+    << a.locale == pi18n.LOCALE_ZH
 }
 
-fn sponsor_rect(a &PromptApp, out_x $&int, out_y $&int, out_w $&int, out_h $&int) {
-    mw := 380
-    mh := 468
-    *out_w = mw
-    *out_h = mh
-    *out_x = (a.width - mw) / 2
-    *out_y = (a.height - mh) / 2
+fn ab_lbl(a &PromptApp, zh string, en string) string {
+    if ab_is_zh(a) { << zh }
+    << en
+}
+
+fn ab_contrast_fg(rgb int) int {
+    r := (rgb >> 16) & 255
+    g := (rgb >> 8) & 255
+    b := rgb & 255
+    lum := r * 299 + g * 587 + b * 114
+    if lum > 145000 { << 0x0B0F17 }
+    << 0xFFFFFF
+}
+
+fn about_rect(a &PromptApp, out_x $&int, out_y $&int, out_w $&int, out_h $&int) {
+    *out_w = ABOUT_W
+    *out_h = ABOUT_H
+    *out_x = pcore.clamp_i((a.width - ABOUT_W) / 2, 8, pcore.max_i(8, a.width - ABOUT_W - 8))
+    *out_y = pcore.clamp_i((a.height - ABOUT_H) / 2, 8, pcore.max_i(8, a.height - ABOUT_H - 8))
+}
+
+fn (a $&PromptApp) ensure_sponsor_loaded() {
+    if !a.sponsor_loaded {
+        a.sponsor_img = plat.platform_load_sponsor_qr_image()
+        a.sponsor_loaded = true
+    }
 }
 
 pub fn (a $&PromptApp) open_about_modal() {
+    a.ensure_sponsor_loaded()
     a.about_modal_mode = 1
     a.needs_full_redraw = true
 }
 
 pub fn (a $&PromptApp) open_sponsor_modal() {
-    if a.locale != pi18n.LOCALE_ZH {
-        ku := SPONSOR_KOFI_URL
-        if plat.platform_open_url(&ku) {
-            a.show_toast("Sponsor", "Opened " + SPONSOR_KOFI_URL)
-            <<
-        }
-    }
-    if !a.sponsor_loaded {
-        a.sponsor_img = plat.platform_load_sponsor_qr_image()
-        a.sponsor_loaded = true
-    }
-    a.about_modal_mode = 2
+    a.ensure_sponsor_loaded()
+    a.about_modal_mode = 1
     a.needs_full_redraw = true
 }
 
@@ -52,83 +60,181 @@ pub fn (a $&PromptApp) close_about_modal() {
     a.needs_full_redraw = true
 }
 
+fn draw_ab_centered(raster $&plat.SwRaster, fonts $&prend.FontContext, x int, y int, w int, h int, sz f64, col int, bold bool, text &string) {
+    tw := fonts.ui_text_width(sz, text)
+    tx := x + pcore.max_i(4, (w - tw) / 2)
+    ty := fonts.ui_box_text_y(y, h, sz)
+    _ := fonts.draw_ui_text(raster, tx, ty, sz, col, 255, bold, text, x + 2, y, x + w - 2, y + h)
+}
+
+fn draw_ab_btn(raster $&plat.SwRaster, fonts $&prend.FontContext, x int, y int, w int, h int, rad int, fill int, bdr int, fg int, draw_bdr bool, label string) {
+    raster.fill_round_rect(x, y, w, h, rad, fill)
+    if draw_bdr {
+        raster.draw_round_border(x, y, w, h, rad, bdr)
+    }
+    draw_ab_centered(raster, fonts, x, y, w, h, 11.8, fg, !draw_bdr, &label)
+}
+
 pub fn render_about_modal(raster $&plat.SwRaster, fonts $&prend.FontContext, a &PromptApp) {
     if a.about_modal_mode <= 0 { << }
     th := &a.theme
+    bdr := th.border_rgb
+    chip := pcore.blend_rgb(th.fg_rgb, th.elevated_bg, 24)
+    chip_hov := pcore.blend_rgb(th.fg_rgb, th.elevated_bg, 42)
+    is_zh := ab_is_zh(a)
     raster.fill_rect_alpha(0, 0, a.width, a.height, 0x000000, 148)
     $rx := 0
     $ry := 0
     $rw := 0
     $rh := 0
-    if a.about_modal_mode == 2 {
-        sponsor_rect(a, $&rx, $&ry, $&rw, $&rh)
-        raster.fill_round_rect(rx + 2, ry + 6, rw, rh, 14, 0x000000)
-        raster.fill_round_rect(rx, ry, rw, rh, 14, th.elevated_bg)
-        raster.draw_round_border(rx, ry, rw, rh, 14, 0xD97706)
-
-        raster.fill_round_rect(rx + 20, ry + 18, rw - 40, 36, 8, 0xD97706)
-        hdr := "赞赏支持 · 锐派 (RipeTap)"
-        _ := fonts.draw_ui_text(raster, rx + 32, fonts.ui_box_text_y(ry + 18, 36, 13.5), 13.5, 0xFFFFFF, 255, true, &hdr, rx + 24, ry + 18, rx + rw - 24, ry + 54)
-
-        qbox := 268
-        qx := rx + (rw - qbox) / 2
-        qy := ry + 68
-        raster.fill_round_rect(qx, qy, qbox, qbox, 10, 0xFFFFFF)
-        if a.sponsor_img.width > 0 {
-            raster.blit_rgba_corner(&a.sponsor_img.rgba, a.sponsor_img.width, a.sponsor_img.height, qx + 8, qy + 8, qbox - 16, qbox - 16, 4, 255)
-        } else {
-            miss := "brand/sponsor_qr.png"
-            _ := fonts.draw_ui_text(raster, qx + 56, fonts.ui_box_text_y(qy, qbox, 12.0), 12.0, 0x334155, 255, false, &miss, qx + 12, qy, qx + qbox - 12, qy + qbox)
-        }
-
-        cap := "“如果能得您的支持，我们会更加努力”"
-        ctw := fonts.ui_text_width(12.2, &cap)
-        _ := fonts.draw_ui_text(raster, rx + pcore.max_i(16, (rw - ctw) / 2), qy + qbox + 12, 12.2, th.fg_rgb, 255, false, &cap, rx + 12, qy + qbox + 8, rx + rw - 12, qy + qbox + 34)
-        lbl := "锐派 的赞赏码  ·  " + SUPPORT_EMAIL
-        ltw := fonts.ui_text_width(11.2, &lbl)
-        _ := fonts.draw_ui_text(raster, rx + pcore.max_i(16, (rw - ltw) / 2), qy + qbox + 36, 11.2, 0xF59E0B, 255, false, &lbl, rx + 12, qy + qbox + 32, rx + rw - 12, qy + qbox + 56)
-
-        by := ry + rh - 50
-        ui_btn(raster, fonts, th, a.hover_x, a.hover_y, rx + 22, by, 102, 32, false, 0, "返回关于")
-        ui_btn(raster, fonts, th, a.hover_x, a.hover_y, rx + 134, by, 128, 32, false, 0, "Ko-fi (海外)")
-        ui_primary_btn(raster, fonts, th, a.hover_x, a.hover_y, rx + rw - 108, by, 86, 32, 0, "关闭")
-        <<
-    }
-
     about_rect(a, $&rx, $&ry, $&rw, $&rh)
-    raster.fill_round_rect(rx + 2, ry + 6, rw, rh, 12, 0x000000)
-    raster.fill_round_rect(rx, ry, rw, rh, 12, th.elevated_bg)
-    raster.draw_round_border(rx, ry, rw, rh, 12, th.border_rgb)
+    raster.fill_round_rect_alpha(rx + 2, ry + 6, rw, rh, 14, 0x000000, 96)
+    raster.fill_round_rect(rx, ry, rw, rh, 14, th.elevated_bg)
+    raster.draw_round_border(rx, ry, rw, rh, 14, bdr)
 
-    raster.fill_round_rect(rx + 22, ry + 22, 42, 42, 10, 0xFF385C)
-    pm_b := "PM"
-    _ := fonts.draw_ui_text(raster, rx + 30, fonts.ui_box_text_y(ry + 22, 42, 15.0), 15.0, 0xFFFFFF, 255, true, &pm_b, rx + 22, ry + 22, rx + 64, ry + 64)
-    ttl := "令台 · Prompt v" + pcore.PROMPT_VERSION
-    _ := fonts.draw_ui_text(raster, rx + 78, ry + 24, 16.0, th.fg_rgb, 255, true, &ttl, rx + 76, ry + 20, rx + rw - 22, ry + 48)
-    sub := "org.xulang.prompt  ·  MIT License"
-    _ := fonts.draw_ui_text(raster, rx + 78, ry + 48, 11.2, th.muted_rgb, 240, false, &sub, rx + 76, ry + 44, rx + rw - 22, ry + 66)
+    // 44px Header with single top-left 22x22 close box
+    raster.fill_rect(rx + 1, ry + ABOUT_HDR_H - 1, rw - 2, 1, bdr)
+    cl_hov := rect_contains(a.hover_x, a.hover_y, rx + 11, ry + 11, 22, 22)
+    draw_modal_close_box(raster, th, rx + 11, ry + 11, 5, cl_hov)
+    htitle := ab_lbl(a, "关于 令台 · Prompt", "About Prompt")
+    _ := fonts.draw_ui_text(raster, rx + 44, fonts.ui_box_text_y(ry, ABOUT_HDR_H, 13.5), 13.5, th.fg_rgb, 255, true, &htitle, rx + 40, ry, rx + rw - 16, ry + ABOUT_HDR_H)
 
-    raster.fill_rect(rx + 22, ry + 82, rw - 44, 1, th.border_rgb)
+    // Left column (x = rx + 20, w = 320)
+    lx := rx + 20
+    lw := 320
 
-    flbl := "客户使用反馈邮箱 / Customer Feedback:"
-    _ := fonts.draw_ui_text(raster, rx + 22, ry + 98, 11.8, th.muted_rgb, 240, false, &flbl, rx + 20, ry + 94, rx + rw - 22, ry + 118)
-    raster.fill_round_rect(rx + 22, ry + 122, rw - 44, 42, 8, th.surface_bg)
-    raster.draw_round_border(rx + 22, ry + 122, rw - 44, 42, 8, th.border_rgb)
+    // 1. Identity block (y = ry + 62, h = 56)
+    if a.logo_img.width > 0 {
+        raster.blit_rgba_corner(&a.logo_img.rgba, a.logo_img.width, a.logo_img.height, lx, ry + 66, 48, 48, 12, 255)
+    } else {
+        raster.fill_round_rect(lx, ry + 66, 48, 48, 12, 0xFF385C)
+        pm_b := "PM"
+        draw_ab_centered(raster, fonts, lx, ry + 66, 48, 48, 16.0, 0xFFFFFF, true, &pm_b)
+    }
+    nm := ab_lbl(a, "令台 · Prompt", "Prompt")
+    nw := fonts.ui_text_width(16.0, &nm)
+    _ := fonts.draw_ui_text(raster, lx + 60, fonts.ui_box_text_y(ry + 66, 24, 16.0), 16.0, th.fg_rgb, 255, true, &nm, lx + 58, ry + 62, lx + lw, ry + 92)
+    ver_s := "v" + pcore.PROMPT_VERSION
+    vw := pcore.max_i(46, fonts.ui_text_width(11.0, &ver_s) + 14)
+    px := lx + 60 + nw + 10
+    raster.fill_round_rect(px, ry + 68, vw, 20, 5, chip)
+    raster.draw_round_border(px, ry + 68, vw, 20, 5, bdr)
+    draw_ab_centered(raster, fonts, px, ry + 68, vw, 20, 11.0, th.muted_rgb, false, &ver_s)
+    sub := "org.xulang.prompt · MIT · prompt.xulang.org"
+    _ := fonts.draw_ui_text(raster, lx + 60, fonts.ui_box_text_y(ry + 94, 20, 11.2), 11.2, th.muted_rgb, 235, false, &sub, lx + 58, ry + 92, lx + lw, ry + 116)
+
+    // 2. Software Update card (x = lx, y = ry + 134, w = 320, h = 112)
+    uy := ry + 134
+    raster.fill_round_rect(lx, uy, lw, 112, 10, th.surface_bg)
+    raster.draw_round_border(lx, uy, lw, 112, 10, bdr)
+    ulbl := ab_lbl(a, "软件更新", "Software Update")
+    _ := fonts.draw_ui_text(raster, lx + 14, fonts.ui_box_text_y(uy + 10, 22, 12.6), 12.6, th.fg_rgb, 255, true, &ulbl, lx + 12, uy + 8, lx + 168, uy + 34)
+
+    $st_txt := ab_lbl(a, "当前 v", "Current v") + pcore.PROMPT_VERSION
+    $st_col := th.muted_rgb
+    $show_dot := false
+    if a.upd.state == UPD_UI_CHECKING {
+        st_txt = ab_lbl(a, "检查中…", "Checking…")
+        st_col = th.accent_rgb
+        show_dot = true
+    } else if a.upd.state == UPD_UI_UP_TO_DATE {
+        st_txt = ab_lbl(a, "已是最新", "Up to date")
+        st_col = 0x22C55E
+        show_dot = true
+    } else if a.upd.state == UPD_UI_AVAILABLE {
+        st_txt = ab_lbl(a, "发现 v", "v") + a.upd.info.latest_version + ab_lbl(a, "", " available")
+        st_col = 0xD97706
+        show_dot = true
+    } else if a.upd.state == UPD_UI_INSTALLING {
+        st_txt = ab_lbl(a, "正在更新…", "Updating…")
+        st_col = th.accent_rgb
+        show_dot = true
+    } else if a.upd.state == UPD_UI_INSTALLED {
+        st_txt = ab_lbl(a, "重启生效", "Restart to apply")
+        st_col = 0x22C55E
+        show_dot = true
+    } else if a.upd.state == UPD_UI_ROLLING_BACK {
+        st_txt = ab_lbl(a, "回滚中…", "Rolling back…")
+        st_col = th.accent_rgb
+        show_dot = true
+    } else if a.upd.state == UPD_UI_ROLLED_BACK {
+        st_txt = ab_lbl(a, "已回滚", "Rolled back")
+        st_col = 0x22C55E
+        show_dot = true
+    } else if a.upd.state == UPD_UI_ERROR {
+        st_txt = ab_lbl(a, "检查失败", "Check failed")
+        st_col = 0xEF4444
+        show_dot = true
+    }
+    stw := fonts.ui_text_width(11.0, &st_txt)
+    stx := lx + lw - 14 - stw
+    if show_dot {
+        raster.fill_circle_q8(stx - 8, uy + 21, 768, st_col, 255)
+    }
+    _ := fonts.draw_ui_text(raster, stx, fonts.ui_box_text_y(uy + 10, 22, 11.0), 11.0, st_col, 255, false, &st_txt, lx + 168, uy + 8, lx + lw - 12, uy + 34)
+
+    $detail := "github.com/" + plat.GITHUB_REPO
+    if a.upd.status_detail.len > 0 {
+        detail = a.upd.status_detail + ""
+    } else if a.upd.state == UPD_UI_AVAILABLE && a.upd.info.archive_name.len > 0 {
+        detail = a.upd.info.archive_name + ""
+    }
+    _ := fonts.draw_ui_text(raster, lx + 14, fonts.ui_box_text_y(uy + 36, 20, 11.2), 11.2, th.muted_rgb, 225, false, &detail, lx + 14, uy + 34, lx + 306, uy + 58)
+
+    $pri_lbl := ab_lbl(a, "检查更新", "Check Updates")
+    if a.upd.state == UPD_UI_AVAILABLE { pri_lbl = ab_lbl(a, "立即更新", "Update Now") }
+    else if a.upd.state == UPD_UI_ERROR { pri_lbl = ab_lbl(a, "重试", "Retry") }
+    p_hov := rect_contains(a.hover_x, a.hover_y, lx + 14, uy + 68, 116, 30)
+    p_bg := pcore.sel_i(p_hov, pcore.blend_rgb(0xFFFFFF, th.accent_rgb, 24), th.accent_rgb)
+    draw_ab_btn(raster, fonts, lx + 14, uy + 68, 116, 30, 7, p_bg, p_bg, ab_contrast_fg(th.accent_rgb), false, pri_lbl)
+
+    sec_lbl := pcore.sel_s(a.upd.has_backup, ab_lbl(a, "回滚", "Rollback"), ab_lbl(a, "应用商店", "App Store"))
+    s_hov := rect_contains(a.hover_x, a.hover_y, lx + 138, uy + 68, 102, 30)
+    draw_ab_btn(raster, fonts, lx + 138, uy + 68, 102, 30, 7, pcore.sel_i(s_hov, chip_hov, chip), bdr, th.fg_rgb, true, sec_lbl)
+
+    // 3. Feedback Email card (x = lx, y = ry + 260, w = 320, h = 84)
+    fy := ry + 260
+    raster.fill_round_rect(lx, fy, lw, 84, 10, th.surface_bg)
+    raster.draw_round_border(lx, fy, lw, 84, 10, bdr)
+    flbl := ab_lbl(a, "反馈与支持", "Feedback & Support")
+    _ := fonts.draw_ui_text(raster, lx + 14, fonts.ui_box_text_y(fy + 10, 20, 11.6), 11.6, th.muted_rgb, 235, false, &flbl, lx + 12, fy + 8, lx + lw - 12, fy + 32)
     mail_s := SUPPORT_EMAIL
-    _ := fonts.draw_ui_text(raster, rx + 34, fonts.ui_box_text_y(ry + 122, 42, 13.0), 13.0, th.accent_rgb, 255, true, &mail_s, rx + 30, ry + 122, rx + rw - 110, ry + 164)
-    ui_btn(raster, fonts, th, a.hover_x, a.hover_y, rx + rw - 102, ry + 129, 68, 28, false, 0, "复制")
+    _ := fonts.draw_ui_text(raster, lx + 14, fonts.ui_box_text_y(fy + 40, 28, 13.0), 13.0, th.accent_rgb, 255, true, &mail_s, lx + 12, fy + 36, rx + 252, fy + 72)
+    cp_hov := rect_contains(a.hover_x, a.hover_y, rx + 260, ry + 300, 66, 28)
+    draw_ab_btn(raster, fonts, rx + 260, ry + 300, 66, 28, 6, pcore.sel_i(cp_hov, chip_hov, chip), bdr, th.fg_rgb, true, ab_lbl(a, "复制", "Copy"))
 
-    by := ry + rh - 56
-    sx := rx + 22
-    sw := 152
-    shov := rect_contains(a.hover_x, a.hover_y, sx, by, sw, 36)
-    raster.fill_round_rect(sx, by, sw, 36, 7, pcore.sel_i(shov, 0xF59E0B, 0xD97706))
-    sp_lbl := pcore.sel_s(a.locale == pi18n.LOCALE_ZH, "赞赏支持 · Sponsor", "Sponsor · Ko-fi")
-    stw := fonts.ui_text_width(12.0, &sp_lbl)
-    _ := fonts.draw_ui_text(raster, sx + pcore.max_i(6, (sw - stw) / 2), fonts.ui_box_text_y(by, 36, 12.0), 12.0, 0xFFFFFF, 255, true, &sp_lbl, sx + 4, by, sx + sw - 4, by + 36)
+    // Vertical divider
+    raster.fill_rect(rx + 356, ry + 62, 1, 282, bdr)
 
-    ui_btn(raster, fonts, th, a.hover_x, a.hover_y, sx + sw + 12, by, 134, 36, false, 0, "锐派应用商店")
-    ui_btn(raster, fonts, th, a.hover_x, a.hover_y, rx + rw - 106, by, 84, 36, false, 0, "关闭")
+    // Right column — Sponsor Support (x = rx + 372, w = 188)
+    srx := rx + 372
+    srw := 188
+    sttl := ab_lbl(a, "赞赏支持", "Support RipeTap")
+    draw_ab_centered(raster, fonts, srx, ry + 56, srw, 22, 13.5, th.fg_rgb, true, &sttl)
+    ssub := ab_lbl(a, "支持锐派持续开源迭代", "Back independent Xu tools")
+    draw_ab_centered(raster, fonts, srx, ry + 78, srw, 18, 11.0, th.muted_rgb, false, &ssub)
+
+    qx := rx + 388
+    qy := ry + 104
+    raster.fill_round_rect(qx, qy, 156, 156, 10, 0xFFFFFF)
+    if a.sponsor_img.width > 0 {
+        raster.blit_rgba_corner(&a.sponsor_img.rgba, a.sponsor_img.width, a.sponsor_img.height, qx + 6, qy + 6, 144, 144, 4, 255)
+    } else {
+        miss := "sponsor_qr.png"
+        draw_ab_centered(raster, fonts, qx, qy, 156, 156, 11.0, 0x334155, false, &miss)
+    }
+    qcap := ab_lbl(a, "微信扫一扫赞赏", "WeChat Sponsor QR")
+    draw_ab_centered(raster, fonts, srx, ry + 266, srw, 18, 11.0, th.muted_rgb, false, &qcap)
+
+    kf_hov := rect_contains(a.hover_x, a.hover_y, rx + 376, ry + 294, 180, 32)
+    if is_zh {
+        draw_ab_btn(raster, fonts, rx + 376, ry + 294, 180, 32, 7, pcore.sel_i(kf_hov, chip_hov, chip), bdr, th.fg_rgb, true, "海外赞赏 · Ko-fi")
+    } else {
+        kbg := pcore.sel_i(kf_hov, 0xF59E0B, 0xD97706)
+        draw_ab_btn(raster, fonts, rx + 376, ry + 294, 180, 32, 7, kbg, kbg, 0xFFFFFF, false, "Support on Ko-fi")
+    }
+    sfoot := ab_lbl(a, "感谢您的支持", "Thank you for your support")
+    draw_ab_centered(raster, fonts, srx, ry + 330, srw, 18, 11.0, th.muted_rgb, false, &sfoot)
 }
 
 pub fn handle_about_click(a $&PromptApp, px int, py int) bool {
@@ -137,56 +243,49 @@ pub fn handle_about_click(a $&PromptApp, px int, py int) bool {
     $ry := 0
     $rw := 0
     $rh := 0
-    if a.about_modal_mode == 2 {
-        sponsor_rect(a, $&rx, $&ry, $&rw, $&rh)
-        by := ry + rh - 50
-        if !rect_contains(px, py, rx, ry, rw, rh) || rect_contains(px, py, rx + rw - 108, by, 86, 32) {
-            a.close_about_modal()
-            << true
-        }
-        if rect_contains(px, py, rx + 22, by, 102, 32) {
-            a.open_about_modal()
-            << true
-        }
-        if rect_contains(px, py, rx + 134, by, 128, 32) {
-            ku := SPONSOR_KOFI_URL
-            if plat.platform_open_url(&ku) {
-                a.show_toast("Sponsor", "Opened " + SPONSOR_KOFI_URL)
-            } else {
-                _ := plat.host_clipboard_set(&ku)
-                a.show_toast("Sponsor", "Copied " + SPONSOR_KOFI_URL)
-            }
-            << true
-        }
-        << true
-    }
     about_rect(a, $&rx, $&ry, $&rw, $&rh)
-    if !rect_contains(px, py, rx, ry, rw, rh) {
+    if !rect_contains(px, py, rx, ry, rw, rh) || rect_contains(px, py, rx + 11, ry + 11, 22, 22) {
         a.close_about_modal()
         << true
     }
-    if rect_contains(px, py, rx + rw - 102, ry + 129, 68, 28) {
-        em := SUPPORT_EMAIL
-        _ := plat.host_clipboard_set(&em)
-        a.show_toast("Feedback", "Copied " + SUPPORT_EMAIL)
+    lx := rx + 20
+    uy := ry + 134
+    // Primary update button
+    if rect_contains(px, py, lx + 14, uy + 68, 116, 30) {
+        if a.upd.state == UPD_UI_AVAILABLE {
+            a.start_update_install(false)
+        } else {
+            a.start_update_check(false)
+        }
         << true
     }
-    by := ry + rh - 56
-    sx := rx + 22
-    if rect_contains(px, py, sx, by, 152, 36) {
-        a.open_sponsor_modal()
-        << true
-    }
-    if rect_contains(px, py, sx + 164, by, 134, 36) {
-        if plat.platform_open_app_store() {
+    // Secondary button: Rollback if .prev exists, else App Store
+    if rect_contains(px, py, lx + 138, uy + 68, 102, 30) {
+        if a.upd.has_backup {
+            a.start_update_rollback()
+        } else if plat.platform_open_app_store() {
             a.show_toast("App Store", "Opened Xu App Store (assets)")
         } else {
             a.show_toast("App Store", "Run: assets --store")
         }
         << true
     }
-    if rect_contains(px, py, rx + rw - 106, by, 84, 36) {
-        a.close_about_modal()
+    // Copy feedback email
+    if rect_contains(px, py, rx + 260, ry + 300, 66, 28) {
+        em := SUPPORT_EMAIL
+        _ := plat.host_clipboard_set(&em)
+        a.show_toast("Feedback", "Copied " + SUPPORT_EMAIL)
+        << true
+    }
+    // Ko-fi button
+    if rect_contains(px, py, rx + 376, ry + 294, 180, 32) {
+        ku := SPONSOR_KOFI_URL
+        if plat.platform_open_url(&ku) {
+            a.show_toast("Sponsor", "Opened " + SPONSOR_KOFI_URL)
+        } else {
+            _ := plat.host_clipboard_set(&ku)
+            a.show_toast("Sponsor", "Copied " + SPONSOR_KOFI_URL)
+        }
         << true
     }
     << true

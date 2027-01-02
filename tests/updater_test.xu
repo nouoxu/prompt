@@ -13,6 +13,7 @@ papp #prompt/app
 #net
 #net/http
 #os
+#path/filepath
 #strconv
 #strings
 
@@ -224,6 +225,13 @@ fn try_write_file(p string, data string) bool {
     << true
 }
 
+fn abs_or_self(p &string) string {
+    << filepath.abs(p) >>> (e) {
+        _ := e.msg()
+        << *p + ""
+    }
+}
+
 fn main() {
     $s := TestSuite{passed: 0, failed: 0}
 
@@ -331,11 +339,14 @@ fn main() {
 
     base_url := "http://" + srv_addr
     bad_url := "http://" + srv_addr + "/bad"
-    tmp_dir := plat.platform_temp_dir() + "/prompt_upd_test_" + strconv.itoa(os.getpid())
+    tmp_root := plat.platform_temp_dir()
+    tmp_leaf := "prompt_upd_test_" + strconv.itoa(os.getpid())
+    tmp_dir := plat.plat_join_path(&tmp_root, &tmp_leaf)
     try_remove_all(tmp_dir + "")
     try_mkdir_all(tmp_dir + "")
-    dst_p := plat.plat_join_path(&tmp_dir, &bin_name)
-    dst_x := plat.plat_join_path(&tmp_dir, &xush_name)
+    abs_tmp := abs_or_self(&tmp_dir)
+    dst_p := plat.plat_join_path(&abs_tmp, &bin_name)
+    dst_x := plat.plat_join_path(&abs_tmp, &xush_name)
     s.check(try_write_file(dst_p + "", old_p + ""), "seed fake prompt binary")
     s.check(try_write_file(dst_x + "", old_x + ""), "seed fake xush binary")
 
