@@ -7,22 +7,22 @@
   "status": "active",
   "accent_dark": "#FF385C",
   "short_title": {
-    "en": "Pure-Xu GPU Terminal Emulator, VT500 Engine & xush Shell",
-    "zh": "纯 Xu GPU 终端模拟器、VT500 引擎与 xush Shell"
+    "en": "Fast, Modern Cross-Platform Terminal & Shell",
+    "zh": "流畅顺手的跨平台分屏终端与内置 Shell"
   },
   "eyebrow": {
-    "en": "v{{version}} · Xu SDK v{{xu_sdk}} · MIT License · 11 Acyclic Packages",
-    "zh": "v{{version}} · Xu SDK v{{xu_sdk}} · MIT 开源 · 11 个无环分层模块"
+    "en": "v{{version}} · Tabs & Splits · Built-in Shell · Themes · MIT",
+    "zh": "v{{version}} · 多标签分屏 · 内置 Shell · 主题定制 · MIT 开源"
   },
   "headline_html": {
     "en": "Prom<span class=\"accent\">pt</span>",
     "zh": "令台 · Prom<span class=\"accent\">pt</span>"
   },
   "tagline": {
-    "en": "Standalone pure-Xu cross-platform GPU/framebuffer terminal emulator, DEC VT500 engine, native PTY multiplexer, and POSIX-compatible xush shell.",
-    "zh": "零外部依赖的纯 Xu 跨平台 GPU/帧缓冲终端模拟器、DEC VT500 状态机、多后端原生 PTY 复用器与 POSIX 兼容 xush Shell。"
+    "en": "A fast, clean desktop terminal with tabs, draggable split panes, translucent themes, visual settings, and a smart built-in shell ready out of the box.",
+    "zh": "流畅顺手的跨平台命令行工作台：多标签与自由分屏、半透明主题、可视化设置，并自带高亮与补全的开箱即用 Shell。"
   },
-  "og_badges": ["VT500 + SIMD", "POSIX / ConPTY", "xush + ZLE", "10 Targets"],
+  "og_badges": ["Tabs & Splits", "Smart Shell", "Custom Themes", "Cross-Platform"],
   "mark_path": "/assets/prompt_mark.svg",
   "favicon_path": "/assets/prompt_mark.svg",
   "nav": [
@@ -39,82 +39,82 @@
   ],
   "showcase": {
     "type": "gallery",
-    "title": { "en": "Live Terminal Renders · Built from Pure Xu", "zh": "令台 Prompt 实机渲染截图 · Pure Xu" },
+    "title": { "en": "Prompt in Action", "zh": "令台 Prompt 界面预览" },
     "items": [
       {
         "label": { "en": "Split Workspace", "zh": "分屏工作区" },
         "image": "/assets/showcase-workspace.webp",
         "caption": {
-          "en": "Obsidian Dark lifted connected tab strip, binary-tree split panes, OSC 133 gutter badges, and true macOS through-window translucency.",
-          "zh": "曜石暗夜连通式抬起标签栏、二叉树分屏、OSC 133 语义侧栏徽章与真透窗半透明效果。"
+          "en": "Clean tabs, draggable split panes, command status markers, and smooth translucent window backdrop.",
+          "zh": "清爽标签栏、自由拖拽分屏、命令执行状态标记与柔和半透明窗口效果。"
         },
-        "tags": ["1280×800", "Obsidian Dark", "VT500 + SIMD"]
+        "tags": ["Splits", "Obsidian Dark", "Translucency"]
       },
       {
-        "label": { "en": "#ui/widgets Preferences", "zh": "原生设置弹窗" },
+        "label": { "en": "Visual Settings", "zh": "可视化设置" },
         "image": "/assets/showcase-prefs.webp",
         "caption": {
-          "en": "5-tab #ui/widgets Settings Modal with live opacity & dim sliders, 8 themes, ANSI palette hex editor, and 26-slot keybinding recorder.",
-          "zh": "基于 #ui/widgets 构建的 5 页签设置弹窗：不透明度/失焦变暗滑块、8 套主题、ANSI 色槽编辑与 26 项快捷键录制。"
+          "en": "5-tab Settings window to tune window opacity, 8 color themes, custom colors, profiles, and keyboard shortcuts.",
+          "zh": "5 页签可视化设置弹窗：调节透明度、8 套主题、自定义配色、配置预设与快捷键录制。"
         },
-        "tags": ["#ui/widgets", "5 Tabs", "Live config.xun"]
+        "tags": ["5 Tabs", "Opacity", "Shortcuts"]
       },
       {
         "label": { "en": "Paper Light & Toolbelt", "zh": "宣纸白与工具侧栏" },
         "image": "/assets/showcase-light.webp",
         "caption": {
-          "en": "Paper Light mode with docked Toolbelt sidebar for OSC 133 prompt marks, paste history, and quick workspace actions.",
-          "zh": "宣纸白浅色主题搭配停靠式工具侧栏，一站管理 OSC 133 命令标记、粘贴历史与快捷工作区操作。"
+          "en": "Crisp light theme paired with a side Toolbelt for jumping between commands, checking paste history, and quick actions.",
+          "zh": "清爽浅色主题搭配右侧工具栏，方便回看命令标记、粘贴历史与常用操作。"
         },
-        "tags": ["Paper Light", "Toolbelt", "OSC 133"]
-      }
+        "tags": ["Paper Light", "Toolbelt", "Paste History"]
+        }
     ]
   },
   "metrics": [
-    { "value": "11", "label": { "en": "Acyclic Packages", "zh": "无环分层包" } },
-    { "value": "VT500", "label": { "en": "u8x16 SIMD Parser", "zh": "SIMD 状态机" } },
-    { "value": "4 Backends", "label": { "en": "POSIX · ConPTY · XUOS · xush", "zh": "多端 PTY 后端" } },
-    { "value": "10 Targets", "label": { "en": "Desktop · XUOS · Headless", "zh": "全端运行目标" } }
+    { "value": "Fast", "label": { "en": "Instant Startup & Low Memory", "zh": "秒开轻快低内存" } },
+    { "value": "70+", "label": { "en": "Built-in Shell Commands", "zh": "开箱即用命令" } },
+    { "value": "8 Themes", "label": { "en": "Opacity & Custom Colors", "zh": "主题与半透明定制" } },
+    { "value": "4 OSes", "label": { "en": "macOS · Linux · Win · XUOS", "zh": "全平台原生体验" } }
   ],
   "cards": [
     {
-      "kicker": { "en": "DEC VT500 + SIMD", "zh": "高性能解析" },
-      "title": { "en": "14-State Parser & Reflow Grid", "zh": "14 状态机与软换行重排" },
+      "kicker": { "en": "Smooth & Crisp", "zh": "流畅清晰" },
+      "title": { "en": "Fast Rendering & Clean Reflow", "zh": "快速输出与平滑重排" },
       "body_html": {
-        "en": "<code>u8x16</code> SIMD ASCII fast-path, UAX #11/#29 wide glyphs, O(1) scrollback ring, alt-screen, and OSC 8/52/133/1337.",
-        "zh": "<code>u8x16</code> SIMD 快路径、UAX #11/#29 宽字符与字素簇、O(1) 回滚环、主备双屏及 OSC 8/52/133/1337。"
+        "en": "Stays responsive during heavy logs, renders Chinese/Japanese/English cleanly, and wraps text smoothly when resizing windows.",
+        "zh": "面对大量日志输出依然流畅不卡，中日英文字清晰锐利，缩放窗口时内容自动平滑重排。"
       },
-      "tags": ["u8x16 SIMD", "OSC 133", "TrueColor"],
+      "tags": ["Fast Output", "CJK Ready", "TrueColor"],
       "href": "/docs/readme/"
     },
     {
-      "kicker": { "en": "Native PTY", "zh": "原生伪终端" },
-      "title": { "en": "POSIX, ConPTY & XUOS Channels", "zh": "四后端统一复用" },
+      "kicker": { "en": "Everyday Control", "zh": "顺手好用" },
+      "title": { "en": "Tabs, Splits & Native Shells", "zh": "多标签分屏与多系统兼容" },
       "body_html": {
-        "en": "Unifies <code>openpty</code>/<code>TIOCSWINSZ</code>, Windows ConPTY, XUOS Ring-3 <code>XuChannel</code>, and deterministic in-process <code>xush</code>.",
-        "zh": "统一封装 POSIX <code>openpty</code>、Windows ConPTY、XUOS Ring-3 通道及内置零依赖 <code>xush</code>。"
+        "en": "Run your familiar system shell (zsh, bash, PowerShell) or the built-in shell side by side across tabs and draggable split panes.",
+        "zh": "既可直接使用你熟悉的系统 Shell（zsh、bash、PowerShell），也能搭配内置 Shell 在多标签分屏中并行工作。"
       },
-      "tags": ["POSIX PTY", "ConPTY", "Foreground vi"],
+      "tags": ["System Shell", "Splits", "Pin on Top"],
       "href": "/targets/"
     },
     {
-      "kicker": { "en": "Shell & ZLE", "zh": "交互式 Shell" },
-      "title": { "en": "xush Engine & Ghost Suggestions", "zh": "xush 语言与行编辑" },
+      "kicker": { "en": "Smart Shell", "zh": "更聪明的命令行" },
+      "title": { "en": "xush with Highlights & Hints", "zh": "实时高亮与历史补全建议" },
       "body_html": {
-        "en": "Pipelines, redirects, globs, <code>if/for</code>, functions, 40+ builtins (incl. POSIX <code>ls -l</code>), syntax highlight &amp; <code>Ctrl+R</code>.",
-        "zh": "支持管道、重定向、通配符、<code>if/for</code>、函数、40+ 内置命令（含 POSIX <code>ls -l</code>）、高亮与 <code>Ctrl+R</code>。"
+        "en": "70+ handy built-in commands, safer trash delete, live syntax highlighting, history ghost suggestions, and <code>Ctrl+R</code> search.",
+        "zh": "内置 70+ 常用工具与防误删回收站，支持实时语法高亮、历史幽灵补全建议与 <code>Ctrl+R</code> 快速搜索。"
       },
-      "tags": ["POSIX-like", "Autosuggest", "Completions"],
+      "tags": ["Highlights", "Autosuggest", "Safer rm"],
       "href": "/xush/"
     },
     {
-      "kicker": { "en": "Workspace & UX", "zh": "桌面工作区" },
-      "title": { "en": "Pin, Splits & Customization", "zh": "置顶、分屏与全自定义" },
+      "kicker": { "en": "Personalize", "zh": "轻松定制" },
+      "title": { "en": "Themes, Opacity & Safety Guards", "zh": "主题、透明与粘贴保护" },
       "body_html": {
-        "en": "Lifted tabs, draggable splits, Always-on-Top, translucent Metal window, and live <code>config.xun</code>.",
-        "zh": "抬起标签栏、可拖拽分屏、窗口置顶、Metal 真透窗与实时 <code>config.xun</code>。"
+        "en": "Pin windows on top, tune translucency, confirm risky multi-line pastes, click links, and jump back to previous commands.",
+        "zh": "支持窗口置顶、真半透明背景、多行粘贴防误触确认、点击链接与一键复制上条命令输出。"
       },
-      "tags": ["MIT License", "config.xun", "3 Locales"],
+      "tags": ["8 Themes", "Paste Guard", "3 Languages"],
       "href": "/docs/readme/"
     }
   ],
@@ -139,9 +139,9 @@
     "cta": { "en": "Explore Xu Ecosystem", "zh": "探索 Xu 生态" }
   },
   "docs": [
-    { "slug": "readme", "source": "README.md", "source_zh": "README.zh-CN.md", "group": { "en": "Guide", "zh": "指南" }, "title": { "en": "Architecture & Guide", "zh": "架构与使用指南" }, "summary": { "en": "11-package DAG, UI customization channels, CLI flags, and build verification.", "zh": "11 包无环架构、界面自定义体系、CLI 参数与构建门禁。" } },
-    { "slug": "references", "source": "REFERENCES.md", "source_zh": "REFERENCES.md", "group": { "en": "Standards", "zh": "标准" }, "title": { "en": "References & Standards", "zh": "技术标准与致谢" }, "summary": { "en": "ECMA-48, DEC VT500, XTerm/iTerm2 OSC, UAX #11/#29, POSIX, ConPTY & RFC 8439.", "zh": "ECMA-48、DEC VT500、XTerm/iTerm2 OSC、UAX #11/#29、POSIX、ConPTY 与 RFC 8439。" } },
-    { "slug": "contributing", "source": "CONTRIBUTING.md", "source_zh": "CONTRIBUTING.md", "group": { "en": "Community", "zh": "贡献" }, "title": { "en": "Contributing Guide", "zh": "贡献指南" }, "summary": { "en": "MIT license workflow, checks, and pull request verification rules.", "zh": "MIT 开源协作流程、分层检查与 PR 验证规范。" } }
+    { "slug": "readme", "source": "README.md", "source_zh": "README.zh-CN.md", "group": { "en": "Guide", "zh": "指南" }, "title": { "en": "Overview & Guide", "zh": "功能与使用指南" }, "summary": { "en": "Key benefits, customization options, installation, and commands.", "zh": "主要用途、界面定制、安装方式与常用命令。" } },
+    { "slug": "references", "source": "REFERENCES.md", "source_zh": "REFERENCES.md", "group": { "en": "Standards", "zh": "标准" }, "title": { "en": "References & Standards", "zh": "技术标准与致谢" }, "summary": { "en": "Open terminal and Unicode standards implemented by Prompt.", "zh": "令台遵循的终端与字符编码开放标准。" } },
+    { "slug": "contributing", "source": "CONTRIBUTING.md", "source_zh": "CONTRIBUTING.md", "group": { "en": "Community", "zh": "贡献" }, "title": { "en": "Contributing Guide", "zh": "贡献指南" }, "summary": { "en": "How to contribute to Prompt under the MIT license.", "zh": "参与令台开源协作的流程说明。" } }
   ],
   "pages": [
     {

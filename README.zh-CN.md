@@ -3,23 +3,16 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Xu Ecosystem](https://img.shields.io/badge/Xu-生态-E11D48.svg)](https://prompt.xulang.org/zh/)
 
-**令台 / Prompt**（Bundle ID：`org.xulang.prompt`）是从 XUOS 体系独立解耦的纯 Xu 跨平台 GPU/帧缓冲终端模拟器、DEC VT500 状态机内核、多后端原生 PTY 复用器、可嵌入 `TermView` 终端组件及交互式 Shell（`xush`）一体化仓库。官网：[prompt.xulang.org](https://prompt.xulang.org/zh/)。
+**令台 / Prompt**（`org.xulang.prompt`）是一款流畅顺手的跨平台命令行终端工作台 —— 支持多标签与自由分屏、半透明主题、可视化设置面板，并自带开箱即用的交互式 Shell（`xush`）。官网：[prompt.xulang.org](https://prompt.xulang.org/zh/)。
 
-## 核心架构
+## 主要用途与优点
 
-仓库采用严格的 11 包单向无环分层架构（单文件 `< 800` 行，对 `../xuos` 零源码与构建期耦合）：
-
-1. `core/`：零 GC 基础原语、16 字节 `u8x16` SIMD ASCII 快速扫描器、UTF-8 与 Unicode UAX #11 东亚字符宽度 / UAX #29 字素簇度量、内置 8 套配色主题（Obsidian Dark、Paper Light、Dracula、Nord、Solarized Dark、Gruvbox Dark、Tokyo Night、Catppuccin Mocha）与自定义 Hex 覆盖、多场景 Profile（`default` / `coding` / `presentation` / `ops`）及 `config.xun` 双向解析与序列化器（支持 `copy_on_select`、`cursor_blink`、`option_as_meta`、`auto_close_session`、`confirm_multiline_paste`、`show_timestamps`、`tab_bar_mode`、`chrome_style`）。
-2. `i18n/`：内置 `zh-CN`、`en-US`、`ja-JP` 三语本地化词典。
-3. `platform/`：宿主桌面无边框窗口（`#window`）、Metal GPU 交换链呈现（`#gpu`）与软件脏行回退、无头 PNG 截图编码（`#image/png`）、经 SHA-256 校验的自更新引擎（`updater*.xu`），以及自包含的 XUOS Ring-3 `XuRing` + `XuDisplayD` ChaCha20-Poly1305 AEAD 输入通道 + VMO 零拷贝帧缓冲后端。
-4. `vt/`：完整 14 状态 Paul Williams DEC VT500 状态机（含 `u8x16` SIMD Ground 快路径）、紧凑型 `Cell` 与 `TermRow`、O(1) 环形回滚缓冲区 `ScrollbackRing`、主备双屏切换（`?1049h`/`?1049l`）、`DECSTBM` 滚动区、DEC Special Graphics 制表符、窗口缩放软换行重排（Reflow）、SGR 1006 鼠标编码、Bracketed Paste 注入清洗，以及 OSC 0/1/2/7/8/9/10/11/12/52/110-112/133/777/1337 语义与动态外观协议。
-5. `pty/`：多后端会话租约与非阻塞字节复用层，统一封装进程内确定性 `xush` 通道、POSIX 原生伪终端（`posix_openpt`/`grantpt`/`unlockpt`/`ptsname`、`TIOCSWINSZ`/`SIGWINCH`、`fork`/`setsid`/`TIOCSCTTY`/`execvp`）、Windows 10+ 原生 ConPTY 伪控制台（`CreatePseudoConsole`/`ResizePseudoConsole`/`ClosePseudoConsole` + `PROC_THREAD_ATTRIBUTE_PSEUDOCONSOLE` 及旧系统管道自动回退）及 XUOS Ring-3 `XuChannel` 能力句柄对。
-6. `shell/`：完整跨平台 `xush` 脚本与交互语言引擎（纯 Xu 标准库零外部依赖，支持 macOS、Linux、Windows、XUOS）：词法/AST 解析、CRLF 脚本直跑、单双引号与转义、参数展开（`${VAR:-def}`、`${VAR:=def}`、`${VAR:+alt}`、`${VAR:?msg}`、`${#VAR}`、`$?`、`$$`、`$#`、`$1..$9`、`$@`、`$PIPESTATUS`）、算术展开 `$((...))`、命令替换 `$(...)`、多级管道 `|`、逻辑短路 `&&`/`||`/`;`/`!`、文件重定向（`<`、`>`、`>>`、`2>`、`2>>`、`2>&1` 及跨平台 `/dev/null`/`NUL`）、通配符展开（`*`、`?`、`[a-z]`，`.*` 自动跳过 `.`/`..`）、别名、自定义函数、`if/elif/else/fi`、`while/do/done`、`for/in/do/done`、`break`/`continue`、进程内 `lhs | while read`、`set -euo pipefail`、`[[ ... ]]`（通配 `==` 与 RE2 `=~`）、`..`/`...`/Auto-CD、`z` 智能跳转、拼写纠错、`~/.xushrc` 自动加载、70+ 内置命令（`rm` 危险路径拦截与 `--trash`、`trash`、`fd`、`tree`、`du`、`grep` RE2/`-r`/`-o`/`-w`/`-l`、`replace`/`sd`、`sort`、`uniq`、`cut`、`tr`、`tee`、`seq`、`json`、`sha256`、`pack`/`unpack` zip/tar/tar.gz/gz 防 Zip-Slip、空格安全 `xargs`、`take`/`mkcd`、`cp -r`、多源 `mv`、`head`/`tail -N`、`date`、`sleep`、`basename`、`dirname`、`realpath`、`command -v`、POSIX `ls -l` 用户/用户组列）、前台交互 TUI PTY 接管（`vi`/`vim`/`htop`）及宿主 `$PATH` 外部程序执行。
-7. `comp/`：上下文感知补全引擎，覆盖内置命令、别名、函数、`$PATH` 可执行程序、`$VAR`/`${VAR}` 环境变量、`ui` 子命令与主题/布局枚举值、`git` 子命令、`export`/`unset` 变量名，以及目录专属（`cd`/`pushd`/`mkdir`）与通用路径补全。
-8. `zle/`：Zsh/Fish 风格交互行编辑器，具备实时 TrueColor 语法高亮（有效命令/未知命令波浪线/管道操作符/引号字符串/变量/参数选项）、历史幽灵自动建议（`Right`/`End`/`Ctrl+E` 整行采纳、`Alt+F` 逐词采纳）、Readline/Emacs 光标与剪切环（`Ctrl+A/E/B/F/D/K/U/W/Y/T/L`、`Alt+B/F/Backspace`）、前缀过滤上下历史、`Ctrl+R` 反向增量历史搜索及持久化 `xush_history`。
-9. `render/`：基于 `#ui/font` 的等宽 + 中日韩 CJK + `mono.ttf` 符号回退 + UI + `XuIcons` 字体栈、`#ui/widgets` XDF1 离线光栅桥接（`widget_bridge.xu`）、可调字号/行高/字距/内边距、非活跃分屏变暗遮罩（Inactive Pane Dimming）、波浪彩色下划线与 OSC 133 侧边栏状态徽章渲染。
-10. `engine/`：可嵌入 `TermView` 组件 API，支持内置 `xush` 与原生外部 PTY Shell（`--shell system` 或 `--shell /bin/zsh`）双模式、鼠标拖拽选词、双击选词/三击选行、选中即复制（`copy_on_select`）、`Cmd+Click` 提取 OSC 8 超链接、SGR 1006 鼠标事件透传（按住 `Alt` 强制选词）、视觉响铃闪烁及 JSON 诊断快照导出。
-11. `app/`：连通式抬起标签栏（Lifted Tab Strip）与二叉树水平/垂直分屏工作区，支持鼠标拖拽分隔条实时调比、窗口置顶（`Cmd+Shift+A`）、macOS AppKit/Metal 真透窗半透明背景、单窗格最大化缩放（`Cmd+Shift+Enter`）、多窗格广播输入（`Cmd+Shift+I`）、关闭窗格/标签页自动坍缩分屏树（`Cmd+W`）、方向键几何切屏（`Cmd+Alt+Arrow`）、标签切换（`Cmd+Shift+[`/`]`）、双击标签行内重命名、标签 `×` 关闭、右键上下文菜单、停靠式工具侧栏（`--toolbelt`）、多行粘贴确认弹窗与粘贴历史、模糊搜索命令面板（`Cmd+Shift+P`）、顶层 OSC 9/777 浮动通知横幅、一键复制上次命令输出（`Cmd+Shift+C`）、语义提示符跳转（`Cmd+Up`/`Cmd+Down`）、带琥珀色行内高亮与 `[▲]/[▼]/[×]` 按钮的浮动搜索栏（`Cmd+F`），以及基于 `#ui/widgets` 的 5 页签居中设置弹窗（`Cmd+,`，`760x548`）。
+- **启动快、显示清晰、不卡顿**：低内存占用，高分屏下中日英文字与制表符清晰锐利，缩放窗口时文字自动平滑重排。
+- **多标签与自由分屏**：支持拖拽分屏、单窗格放大（`Cmd+Shift+Enter`）、窗口置顶（`Cmd+Shift+A`）、多窗格同步输入（`Cmd+Shift+I`），并可在历史命令间快速上下跳转（`Cmd+Up` / `Cmd+Down`）。
+- **开箱好用的内置 Shell（`xush`）**：自带实时语法高亮、历史自动补全建议、`z` 常用目录秒跳、`Ctrl+R` 历史搜索、70+ 常用工具命令及防误删回收站保护，也可一键切换为你习惯的系统 Shell（`zsh`、`bash`、PowerShell 等）。
+- **可视化轻松定制（`Cmd+,`）**：在 5 页签设置窗口中直观调节透明度、8 套配色主题、字体、情景配置与快捷键，也可通过命令面板（`Cmd+Shift+P`）快速操作。
+- **贴心细节更省心**：粘贴多行命令前自动确认防误触发，支持 `Cmd+Click` 点开链接、一键复制上一条命令输出（`Cmd+Shift+C`）、历史输出内联搜索（`Cmd+F`）以及右侧工具栏查看粘贴历史。
+- **全平台原生体验**：macOS 直接从启动台/程序坞打开，Windows 双击即开不弹黑框，同时支持 Linux 与 XUOS，并内置安全自更新与回滚。
 
 ## 界面自定义体系
 
