@@ -282,7 +282,8 @@ fn (a $&PromptApp) handle_scrollback_key_down(key int, mods int, has_shift bool,
     << false
 }
 
-pub fn (a &PromptApp) matches_any_workspace_chord(key int, mods int) bool {
+pub fn (a &PromptApp) matches_any_workspace_chord(key_in int, mods int) bool {
+    key := pcore.sel_i(key_in == 10, 13, key_in)
     is_mac := xu_target_os() == plat.PLAT_MACOS
     k := &a.cfg.keys
     for i in 0:pcore.keybind_slot_count() {
@@ -296,7 +297,8 @@ pub fn (a &PromptApp) matches_any_workspace_chord(key int, mods int) bool {
     << false
 }
 
-pub fn (a $&PromptApp) handle_key_down(key int, mods int) bool {
+pub fn (a $&PromptApp) handle_key_down(key_in int, mods int) bool {
+    key := pcore.sel_i(key_in == 10, 13, key_in)
     a.cursor_phase_on = true
     a.blink_tick = 0
     is_mac := xu_target_os() == plat.PLAT_MACOS

@@ -109,7 +109,7 @@ pub fn (t &Terminal) encode_key(key int, mods int) string {
         if fi == 10 { << e + "[23~" }
         << e + "[24~"
     }
-    if key == 13 { << "\r" }
+    if key == 13 || key == 10 { << "\r" }
     if key == 9 {
         if (mods & pcore.MOD_SHIFT) != 0 { << e + "[Z" }
         << "\t"

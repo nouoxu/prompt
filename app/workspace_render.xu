@@ -4,6 +4,7 @@ pcore #prompt/core
 pi18n #prompt/i18n
 plat #prompt/platform
 prend #prompt/render
+#time
 #ui/widgets
 
 pub const TITLEBAR_BTN_COUNT = 6
@@ -270,39 +271,36 @@ fn (a $&PromptApp) render_tab_strip(raster $&plat.SwRaster, fonts $&prend.FontCo
     a.tab_hit_start_x = start_x
     a.tab_plus_hit_x = plus_x
 
-    tab_r := 6
-    lift_h := bar_h - pcore.sel_i(bar_h > 35, 8, 5)
-    lift_y := pcore.sel_i(is_bottom, tb_y, tb_y + bar_h - lift_h)
+    tab_r := widgets.CHROME_TAB_DEFAULT_RADIUS
+    lift_h := pcore.sel_i(bar_h > 35, 28, 26)
+    lift_y := tb_y + (bar_h - lift_h) / 2
     content_cy := lift_y + lift_h / 2
-    act_bdr := pcore.sel_i(a.theme.is_dark, pcore.blend_rgb(a.theme.fg_rgb, a.theme.border_rgb, 28), a.theme.border_rgb)
+    tab_pal := widgets.chrome_tab_palette(a.theme.is_dark, track_bg, a.theme.canvas_bg, a.theme.border_rgb, a.theme.accent_rgb, a.theme.fg_rgb, a.theme.muted_rgb)
     vis_count := a.tab_hit_xs.len
+    r_base := raster.pix_ptr()
 
     for ti in 0:vis_count {
         tx0 := a.tab_hit_xs[ti]
         tw := a.tab_hit_ws[ti]
         is_act := ti == a.active_tab
         is_hov := rect_contains(a.hover_x, a.hover_y, tx0, tb_y, tw, bar_h)
-        lifted_bdr := pcore.sel_i(a.tab_rename_idx == ti, a.theme.accent_rgb, act_bdr)
+        is_ren := a.tab_rename_idx == ti
 
-        if is_act {
-            if is_bottom {
-                raster.fill_rounded_bottom_rect_rgba(tx0, lift_y, tw, lift_h, tab_r, a.theme.canvas_bg, ws_alpha)
-                raster.draw_rounded_bottom_border(tx0, lift_y, tw, lift_h, tab_r, lifted_bdr)
-                raster.fill_rect_rgba(tx0 + 1, tb_y, tw - 2, 1, a.theme.canvas_bg, ws_alpha)
-            } else {
-                raster.fill_rounded_top_rect_rgba(tx0, lift_y, tw, lift_h, tab_r, a.theme.canvas_bg, ws_alpha)
-                raster.draw_rounded_top_border(tx0, lift_y, tw, lift_h, tab_r, lifted_bdr)
-                raster.fill_rect_rgba(tx0 + 1, tb_y + bar_h - 1, tw - 2, 1, a.theme.canvas_bg, ws_alpha)
-            }
-        } else if is_hov {
-            raster.fill_round_rect(tx0, content_cy - 11, tw, 22, 5, pcore.blend_rgb(a.theme.fg_rgb, track_bg, 16))
+        if (r_base as usize) != usize(0) {
+            widgets.paint_chrome_tab_item_argb_ptr(r_base, raster.width, raster.height, raster.width, 1, tx0, lift_y, tw, lift_h, tab_r, is_act, is_hov, is_ren, &tab_pal)
+        } else if is_act {
+            raster.fill_round_rect(tx0, lift_y, tw, lift_h, tab_r, a.theme.canvas_bg)
         }
 
         if !is_act && !is_hov && ti + 1 < vis_count && ti + 1 != a.active_tab {
             next_tx := a.tab_hit_xs[ti + 1]
             next_tw := a.tab_hit_ws[ti + 1]
             if !rect_contains(a.hover_x, a.hover_y, next_tx, tb_y, next_tw, bar_h) {
-                raster.fill_rect(tx0 + tw + 2, content_cy - 7, 1, 14, pcore.blend_rgb(a.theme.border_rgb, track_bg, 140))
+                if (r_base as usize) != usize(0) {
+                    widgets.paint_chrome_tab_divider_argb_ptr(r_base, raster.width, raster.height, raster.width, 1, tx0 + tw + 2, content_cy, 14, &tab_pal)
+                } else {
+                    raster.fill_rect(tx0 + tw + 2, content_cy - 7, 1, 14, pcore.blend_rgb(a.theme.border_rgb, track_bg, 140))
+                }
             }
         }
 
@@ -323,11 +321,15 @@ fn (a $&PromptApp) render_tab_strip(raster $&plat.SwRaster, fonts $&prend.FontCo
 
         close_cx := tx0 + tw - 14
         cl_hov := rect_contains(a.hover_x, a.hover_y, close_cx - 9, content_cy - 9, 18, 18)
-        if cl_hov {
-            raster.fill_round_rect(close_cx - 9, content_cy - 9, 18, 18, 4, pcore.blend_rgb(a.theme.fg_rgb, pcore.sel_i(is_act, a.theme.canvas_bg, track_bg), 26))
+        if (r_base as usize) != usize(0) {
+            widgets.paint_chrome_tab_close_argb_ptr(r_base, raster.width, raster.height, raster.width, 1, close_cx, content_cy, is_act || is_hov, cl_hov, false, &tab_pal)
+        } else {
+            if cl_hov {
+                raster.fill_round_rect(close_cx - 9, content_cy - 9, 18, 18, 4, pcore.blend_rgb(a.theme.fg_rgb, pcore.sel_i(is_act, a.theme.canvas_bg, track_bg), 26))
+            }
+            cl_col := pcore.sel_i(cl_hov, a.theme.fg_rgb, pcore.sel_i(is_act || is_hov, a.theme.muted_rgb, pcore.blend_rgb(a.theme.muted_rgb, track_bg, 90)))
+            raster.draw_vec_close(close_cx, content_cy, 3, cl_col)
         }
-        cl_col := pcore.sel_i(cl_hov, a.theme.fg_rgb, pcore.sel_i(is_act || is_hov, a.theme.muted_rgb, pcore.blend_rgb(a.theme.muted_rgb, track_bg, 90)))
-        raster.draw_vec_close(close_cx, content_cy, 3, cl_col)
 
         pane_ids := a.all_tab_pane_ids(ti)
         has_badge := a.tab_rename_idx != ti && (pane_ids.len > 1 || a.tabs[ti].zoomed_pane_id > 0)
@@ -354,10 +356,14 @@ fn (a $&PromptApp) render_tab_strip(raster $&plat.SwRaster, fonts $&prend.FontCo
 
     if plus_x + 24 <= right_lim {
         p_hov := rect_contains(a.hover_x, a.hover_y, plus_x, content_cy - 12, 24, 24)
-        if p_hov {
-            raster.fill_round_rect(plus_x, content_cy - 12, 24, 24, 5, pcore.blend_rgb(a.theme.fg_rgb, track_bg, 22))
+        if (r_base as usize) != usize(0) {
+            widgets.paint_chrome_tab_plus_argb_ptr(r_base, raster.width, raster.height, raster.width, 1, plus_x, content_cy - 12, 24, p_hov, &tab_pal)
+        } else {
+            if p_hov {
+                raster.fill_round_rect(plus_x, content_cy - 12, 24, 24, 5, pcore.blend_rgb(a.theme.fg_rgb, track_bg, 22))
+            }
+            raster.draw_vec_plus(plus_x + 12, content_cy, 4, pcore.sel_i(p_hov, a.theme.fg_rgb, a.theme.muted_rgb))
         }
-        raster.draw_vec_plus(plus_x + 12, content_cy, 4, pcore.sel_i(p_hov, a.theme.fg_rgb, a.theme.muted_rgb))
     }
 }
 
@@ -365,11 +371,16 @@ fn draw_tooltip_pill(raster $&plat.SwRaster, fonts $&prend.FontContext, theme &p
     if tip.len == 0 { << }
     tw := fonts.ui_text_width(10.5, tip) + 16
     tx := pcore.clamp_i(anchor_x - tw / 2, 8, pcore.max_i(8, win_w - tw - 8))
-    raster.draw_soft_shadow(tx, y, tw, 22, 6)
-    raster.fill_round_rect(tx, y, tw, 22, 6, theme.elevated_bg)
-    raster.draw_round_border(tx, y, tw, 22, 6, theme.border_rgb)
-    ty := fonts.ui_box_text_y(y, 22, 10.5)
-    _ := fonts.draw_ui_text(raster, tx + 8, ty, 10.5, theme.fg_rgb, 250, false, tip, tx + 4, y + 1, tx + tw - 4, y + 21)
+    r_base := raster.pix_ptr()
+    if (r_base as usize) != usize(0) {
+        widgets.paint_tooltip_box_argb_ptr(r_base, raster.width, raster.height, raster.width, 1, tx, y, tw, 24, theme.is_dark, theme.elevated_bg, theme.border_rgb)
+    } else {
+        raster.draw_soft_shadow(tx, y, tw, 24, 6)
+        raster.fill_round_rect(tx, y, tw, 24, 6, theme.elevated_bg)
+        raster.draw_round_border(tx, y, tw, 24, 6, theme.border_rgb)
+    }
+    ty := fonts.ui_box_text_y(y, 24, 10.5)
+    _ := fonts.draw_ui_text(raster, tx + 8, ty, 10.5, theme.fg_rgb, 250, false, tip, tx + 4, y + 1, tx + tw - 4, y + 23)
 }
 
 fn render_statusbar_quick_pill(raster $&plat.SwRaster, fonts $&prend.FontContext, a &PromptApp, x int, sb_y int, w int, highlight bool, icon_cp int, text string) {
@@ -633,55 +644,49 @@ pub fn (a $&PromptApp) render(raster $&plat.SwRaster, fonts $&prend.FontContext)
     }
 
     if a.about_modal_mode == 0 && !a.prefs_open && !a.palette_open && !a.ctx_menu_open && !a.paste_dlg_open {
+        $tip_key := -1
+        $tip_ax := 0
+        $tip_y := 0
+        $tip_txt := ""
         if a.cfg.chrome_style != pcore.CHROME_ZEN {
-            $wc_tip_btn := -1
-            if a.hover_y >= 0 && a.hover_y < pcore.TITLEBAR_H {
-                wc_tip_btn = plat.win_ctrl_hit_btn(&a.win_ctrl_policy, 0, 0, a.hover_x, a.hover_y)
-            }
             hov_bi := titlebar_button_index_at(a.width, a.hover_x, a.hover_y)
-            if wc_tip_btn >= 0 {
-                slots := plat.win_ctrl_slots(&a.win_ctrl_policy)
-                $wc_ax := 16
-                $wc_ay := 16
-                for si in 0:slots.len {
-                    if slots[si] == wc_tip_btn {
-                        plat.win_ctrl_slot_center(slots.len, si, 0, 0, $&wc_ax, $&wc_ay)
-                    }
-                }
-                is_mac := xu_target_os() == plat.PLAT_MACOS
-                $wtip := ""
-                if wc_tip_btn == plat.WIN_BTN_CLOSE { wtip = pi18n.tr(a.locale, "tip_win_close") }
-                else if wc_tip_btn == plat.WIN_BTN_MIN { wtip = pi18n.tr(a.locale, "tip_win_min") }
-                else if wc_tip_btn == plat.WIN_BTN_MAX { wtip = pcore.sel_s(a.window_maximized, pi18n.tr(a.locale, "tip_win_restore"), pi18n.tr(a.locale, "tip_win_max")) }
-                else if wc_tip_btn == plat.WIN_BTN_PIN {
-                    wtip = pcore.sel_s(a.cfg.always_on_top, pi18n.tr(a.locale, "tip_unpin"), pi18n.tr(a.locale, "tip_pin")) + " (" + pcore.format_key_chord_display(a.cfg.keys.pin, is_mac) + ")"
-                }
-                draw_tooltip_pill(raster, fonts, &a.theme, wc_ax, pcore.TITLEBAR_H + 4, a.width, &wtip)
-            } else if hov_bi >= 0 {
-                tip := titlebar_tooltip_text(a, hov_bi)
-                draw_tooltip_pill(raster, fonts, &a.theme, titlebar_button_x(a.width, hov_bi) + 16, pcore.TITLEBAR_H + 4, a.width, &tip)
+            if hov_bi >= 0 {
+                tip_key = 100 + hov_bi
+                tip_ax = titlebar_button_x(a.width, hov_bi) + 16
+                tip_y = pcore.TITLEBAR_H + 4
+                tip_txt = titlebar_tooltip_text(a, hov_bi)
             } else if a.tab_plus_hit_x > 0 && a.cfg.chrome_style == pcore.CHROME_COMPACT && rect_contains(a.hover_x, a.hover_y, a.tab_plus_hit_x, 4, 24, pcore.TITLEBAR_H - 8) {
-                tip := pi18n.tr(a.locale, "tip_new_tab")
-                draw_tooltip_pill(raster, fonts, &a.theme, a.tab_plus_hit_x + 12, pcore.TITLEBAR_H + 4, a.width, &tip)
+                tip_key = 200
+                tip_ax = a.tab_plus_hit_x + 12
+                tip_y = pcore.TITLEBAR_H + 4
+                tip_txt = pi18n.tr(a.locale, "tip_new_tab")
             } else if a.tab_plus_hit_x > 0 && a.is_tabbar_visible() {
                 is_bot := a.cfg.tab_bar_mode == pcore.TABBAR_BOTTOM
                 tb_y := pcore.sel_i(is_bot,
                                     a.height - pcore.sel_i(a.is_statusbar_visible(), pcore.STATUSBAR_H, 0) - pcore.TABBAR_H,
                                     pcore.TITLEBAR_H)
                 if rect_contains(a.hover_x, a.hover_y, a.tab_plus_hit_x, tb_y + 4, 24, pcore.TABBAR_H - 8) {
-                    tip := pi18n.tr(a.locale, "tip_new_tab")
-                    tip_y := pcore.sel_i(is_bot, tb_y - 26, tb_y + pcore.TABBAR_H + 4)
-                    draw_tooltip_pill(raster, fonts, &a.theme, a.tab_plus_hit_x + 12, tip_y, a.width, &tip)
+                    tip_key = 201
+                    tip_ax = a.tab_plus_hit_x + 12
+                    tip_y = pcore.sel_i(is_bot, tb_y - 28, tb_y + pcore.TABBAR_H + 4)
+                    tip_txt = pi18n.tr(a.locale, "tip_new_tab")
                 }
             }
         }
-        if a.is_statusbar_visible() && a.hover_y >= a.height - pcore.STATUSBAR_H {
+        if tip_key < 0 && a.is_statusbar_visible() && a.hover_y >= a.height - pcore.STATUSBAR_H {
             sp := statusbar_pill_at(a.width, a.hover_x)
             if sp >= 0 {
-                tip := statusbar_tooltip_text(a, sp)
-                draw_tooltip_pill(raster, fonts, &a.theme, a.hover_x, a.height - pcore.STATUSBAR_H - 25, a.width, &tip)
+                tip_key = 300 + sp
+                tip_ax = a.hover_x
+                tip_y = a.height - pcore.STATUSBAR_H - 27
+                tip_txt = statusbar_tooltip_text(a, sp)
             }
         }
+        if a.tt_tracker.should_show(tip_key, i64(time.now() / 1000000)) {
+            draw_tooltip_pill(raster, fonts, &a.theme, tip_ax, tip_y, a.width, &tip_txt)
+        }
+    } else {
+        a.tt_tracker.reset()
     }
 
     render_tab_drag_overlay(raster, fonts, a)

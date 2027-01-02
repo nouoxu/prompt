@@ -1,14 +1,15 @@
 @prompt/platform
 $xuos
 
+pcore #prompt/core
 #core/arch
-#crypto/poly1305
-#crypto/sha256
-#crypto/subtle
 #runtime
 #strings
 
 // Self-contained Ring-3 XUOS Syscall ABI & XuRing / XuDisplayD shared wire contract for Prompt (0x50524D).
+
+pub const XUOS_MENUBAR_H = 28
+pub const XUOS_DOCK_W = 88
 
 const XU_SYS_SLEEP_NS       = 0x03000004u64
 const XU_SYS_HANDLE_DUP     = 0x03000010u64
@@ -111,6 +112,7 @@ struct XuosDispInfo {
 static $g_ring_h u64 = u64(0)
 static $g_ring_va u64 = u64(0)
 static $g_fb_vmo_h u64 = u64(0)
+static $g_fb_vmo_va u64 = u64(0)
 static $g_ring_input_stash_len int = 0
 static $g_ring_input_cap_ok int = 0
 
@@ -119,6 +121,8 @@ static $g_comp_ep_h u64 = u64(0)
 static $g_comp_vmo_h u64 = u64(0)
 static $g_comp_vmo_va u64 = u64(0)
 static $g_comp_vmo_pages int = 0
+static $g_comp_x int = 0
+static $g_comp_y int = 0
 static $g_comp_w int = 0
 static $g_comp_h int = 0
 static $g_comp_sid u32 = u32(0x50524D)
@@ -146,6 +150,12 @@ fn xuos_rd_u32_le(p u64, off int) u32 {
     }
 }
 
+fn xuos_rd_i32_le(p u64, off int) int {
+    v := u64(xuos_rd_u32_le(p, off))
+    if (v & u64(0x80000000)) != u64(0) { << int(i64(v) - i64(0x100000000)) }
+    << int(v)
+}
+
 fn xuos_copy_bytes(dst u64, src u64, n int) {
     if n <= 0 || dst == u64(0) || src == u64(0) { << }
     unsafe {
@@ -162,112 +172,6 @@ fn xuos_copy_bytes(dst u64, src u64, n int) {
     }
 }
 
-fn xuos_cc_rotl32(x u32, n u32) u32 {
-    << (x << n) | (x >> (u32(32) - n))
-}
-
-fn xuos_cc_qr(st $&[16]u32, a int, b int, c int, d int) {
-    st[a] = st[a] + st[b]
-    st[d] = xuos_cc_rotl32(st[d] ^ st[a], u32(16))
-    st[c] = st[c] + st[d]
-    st[b] = xuos_cc_rotl32(st[b] ^ st[c], u32(12))
-    st[a] = st[a] + st[b]
-    st[d] = xuos_cc_rotl32(st[d] ^ st[a], u32(8))
-    st[c] = st[c] + st[d]
-    st[b] = xuos_cc_rotl32(st[b] ^ st[c], u32(7))
-}
-
-fn xuos_cc_rd_u32(s &string, off int) u32 {
-    << u32(s[off] & 255) |
-       (u32(s[off + 1] & 255) << u32(8)) |
-       (u32(s[off + 2] & 255) << u32(16)) |
-       (u32(s[off + 3] & 255) << u32(24))
-}
-
-fn xuos_cc_block(key32 &string, counter u32, nonce12 &[12]u8, out64 $&[64]u8) {
-    $st := [16]u32{
-        u32(0x61707865), u32(0x3320646e), u32(0x79622d32), u32(0x6b206574),
-        xuos_cc_rd_u32(key32, 0), xuos_cc_rd_u32(key32, 4),
-        xuos_cc_rd_u32(key32, 8), xuos_cc_rd_u32(key32, 12),
-        xuos_cc_rd_u32(key32, 16), xuos_cc_rd_u32(key32, 20),
-        xuos_cc_rd_u32(key32, 24), xuos_cc_rd_u32(key32, 28),
-        counter,
-        u32(nonce12[0]) | (u32(nonce12[1]) << u32(8)) | (u32(nonce12[2]) << u32(16)) | (u32(nonce12[3]) << u32(24)),
-        u32(nonce12[4]) | (u32(nonce12[5]) << u32(8)) | (u32(nonce12[6]) << u32(16)) | (u32(nonce12[7]) << u32(24)),
-        u32(nonce12[8]) | (u32(nonce12[9]) << u32(8)) | (u32(nonce12[10]) << u32(16)) | (u32(nonce12[11]) << u32(24))
-    }
-    $w := st
-    $r := 0
-    while r < 10 {
-        xuos_cc_qr($&w, 0, 4, 8, 12)
-        xuos_cc_qr($&w, 1, 5, 9, 13)
-        xuos_cc_qr($&w, 2, 6, 10, 14)
-        xuos_cc_qr($&w, 3, 7, 11, 15)
-        xuos_cc_qr($&w, 0, 5, 10, 15)
-        xuos_cc_qr($&w, 1, 6, 11, 12)
-        xuos_cc_qr($&w, 2, 7, 8, 13)
-        xuos_cc_qr($&w, 3, 4, 9, 14)
-        r += 1
-    }
-    for i in 0:16 {
-        v := w[i] + st[i]
-        o := i * 4
-        out64[o] = u8(v & u32(255))
-        out64[o + 1] = u8((v >> u32(8)) & u32(255))
-        out64[o + 2] = u8((v >> u32(16)) & u32(255))
-        out64[o + 3] = u8((v >> u32(24)) & u32(255))
-    }
-}
-
-fn xuos_comp_open_input(pkt &[48]u8, key u64, expect_sid u32, min_seq u32, out5 $&[5]u32) bool {
-    unsafe {
-        pp := ((&pkt[0]) as *raw u8) as u64
-        if xuos_rd_u32_le(pp, 0) != u32(0x58494E50) || xuos_rd_u32_le(pp, 4) != u32(1) { << false }
-        sid := xuos_rd_u32_le(pp, 8)
-        seq := xuos_rd_u32_le(pp, 12)
-        nonce := xuos_rd_u32_le(pp, 16)
-        if sid != expect_sid || seq < min_seq || key == u64(0) { << false }
-        $seed := make_string(31)
-        tag_s := "XUOS-COMP-INPUT-AEAD-V2"
-        for ti in 0:23 { seed[ti] = tag_s[ti] & 255 }
-        for ki in 0:8 { seed[23 + ki] = int((key >> u64(ki * 8)) & u64(255)) }
-        k32 := sha256.sum256_bytes(seed)
-        $n12 := [12]u8{
-            u8(sid & u32(255)), u8((sid >> u32(8)) & u32(255)), u8((sid >> u32(16)) & u32(255)), u8((sid >> u32(24)) & u32(255)),
-            u8(seq & u32(255)), u8((seq >> u32(8)) & u32(255)), u8((seq >> u32(16)) & u32(255)), u8((seq >> u32(24)) & u32(255)),
-            u8(nonce & u32(255)), u8((nonce >> u32(8)) & u32(255)), u8((nonce >> u32(16)) & u32(255)), u8((nonce >> u32(24)) & u32(255))
-        }
-        $blk0 := [64]u8{}
-        xuos_cc_block(&k32, u32(0), &n12, $&blk0)
-        $otk := make_string(32)
-        for oi in 0:32 { otk[oi] = int(blk0[oi]) }
-        $aad := make_string(20)
-        for ai in 0:20 { aad[ai] = int(pkt[ai]) }
-        $ct := [20]u8{}
-        for ci in 0:20 { ct[ci] = pkt[20 + ci] }
-        $tag16 := [16]u8{}
-        poly1305.sum_aead_into_ptr(&otk, &aad, (($&ct[0]) as *raw u8) as int, 20, (($&tag16[0]) as *raw u8) as int)
-        $exp_t := make_string(8)
-        $got_t := make_string(8)
-        for ji in 0:8 {
-            exp_t[ji] = int(tag16[ji] ^ tag16[ji + 8])
-            got_t[ji] = int(pkt[40 + ji])
-        }
-        if subtle.constant_time_compare(&exp_t, &got_t) != 1 { << false }
-        $ks := [64]u8{}
-        xuos_cc_block(&k32, u32(1), &n12, $&ks)
-        $pt := [20]u8{}
-        for pi in 0:20 { pt[pi] = pkt[20 + pi] ^ ks[pi] }
-        ptp := (($&pt[0]) as *raw u8) as u64
-        out5[0] = xuos_rd_u32_le(ptp, 0)
-        out5[1] = xuos_rd_u32_le(ptp, 4)
-        out5[2] = xuos_rd_u32_le(ptp, 8)
-        out5[3] = xuos_rd_u32_le(ptp, 12)
-        out5[4] = seq
-        << true
-    }
-}
-
 fn xuos_chan_send_raw(ep_h u64, tag u64, src_ptr u64, len int, attach_h u64) bool {
     if ep_h == u64(0) || len < 0 || len > 128 { << false }
     $buf := make_string(len)
@@ -279,7 +183,7 @@ fn xuos_chan_send_raw(ep_h u64, tag u64, src_ptr u64, len int, attach_h u64) boo
     << runtime.xuos_chan_send(int(ep_h), int(tag), &buf, int(attach_h)) >= 0
 }
 
-fn xuos_comp_send_recv(ep_h u64, tag u64, tx48 u64, attach_h u64, out_rx48 u64, out_rel_h $&u64) bool {
+fn xuos_comp_send_recv_timeout(ep_h u64, tag u64, tx48 u64, attach_h u64, out_rx48 u64, out_rel_h $&u64, max_ticks int) bool {
     *out_rel_h = u64(0)
     unsafe {
         if !xuos_chan_send_raw(ep_h, tag, tx48, 48, attach_h) {
@@ -288,7 +192,7 @@ fn xuos_comp_send_recv(ep_h u64, tag u64, tx48 u64, attach_h u64, out_rx48 u64, 
         }
         $meta := [3]u64{u64(0), u64(0), u64(0)}
         $t := 0
-        while t < 300 {
+        while t < max_ticks {
             crc := arch.syscall4(XU_SYS_CHAN_RECV, ep_h, out_rx48, u64(48), (($&meta[0]) as *raw u64) as u64)
             if crc == u64(0) {
                 *out_rel_h = meta[2]
@@ -302,7 +206,73 @@ fn xuos_comp_send_recv(ep_h u64, tag u64, tx48 u64, attach_h u64, out_rx48 u64, 
     << false
 }
 
-fn xuos_comp_try_connect(w int, h int) u64 {
+fn xuos_comp_send_recv(ep_h u64, tag u64, tx48 u64, attach_h u64, out_rx48 u64, out_rel_h $&u64) bool {
+    << xuos_comp_send_recv_timeout(ep_h, tag, tx48, attach_h, out_rx48, out_rel_h, 300)
+}
+
+pub fn xuos_comp_is_active() bool {
+    unsafe { << g_comp_active }
+}
+
+fn xuos_comp_send_op_mode(op u32, mode u32) bool {
+    unsafe {
+        if !g_comp_active || g_comp_ep_h == u64(0) { << false }
+        g_comp_seq += u32(1)
+        seq := g_comp_seq
+        $tx := [48]u8{}
+        $rx := [48]u8{}
+        tp := (($&tx[0]) as *raw u8) as u64
+        rp := (($&rx[0]) as *raw u8) as u64
+        xuos_wr_u32_le(tp, 0, u32(0x58434D50))
+        xuos_wr_u32_le(tp, 4, u32(1))
+        xuos_wr_u32_le(tp, 8, op)
+        xuos_wr_u32_le(tp, 12, g_comp_sid)
+        xuos_wr_u32_le(tp, 16, u32(1))
+        xuos_wr_u32_le(tp, 20, mode)
+        xuos_wr_u32_le(tp, 44, seq)
+        $rel := u64(0)
+        ok := xuos_comp_send_recv_timeout(g_comp_ep_h, u64(seq), tp, u64(0), rp, $&rel, 150)
+        if rel > u64(0) { _ := arch.syscall1(XU_SYS_HANDLE_CLOSE, rel) }
+        << ok && xuos_rd_u32_le(rp, 8) == op && xuos_rd_u32_le(rp, 40) > u32(0)
+    }
+}
+fn xuos_comp_send_op(op u32) bool { << xuos_comp_send_op_mode(op, u32(1)) }
+pub fn xuos_comp_begin_drag() bool { << xuos_comp_send_op(u32(14)) }
+pub fn xuos_comp_minimize() bool { << xuos_comp_send_op(u32(16)) }
+pub fn xuos_comp_set_pin(on bool) bool {
+    $m := u32(0)
+    if on { m = u32(1) }
+    << xuos_comp_send_op_mode(u32(18), m)
+}
+
+pub fn xuos_comp_disconnect() {
+    unsafe {
+        if !g_comp_active { << }
+        if g_comp_ep_h > u64(0) { _ := xuos_comp_send_op(u32(5)) }
+        if g_comp_in_rx_h > u64(0) { _ := arch.syscall1(XU_SYS_HANDLE_CLOSE, g_comp_in_rx_h) }
+        if g_comp_vmo_va != u64(0) && g_comp_vmo_pages > 0 {
+            _ := arch.syscall2(XU_SYS_VMAR_FREE, g_comp_vmo_va, u64(g_comp_vmo_pages * 4096))
+        }
+        if g_comp_vmo_h > u64(0) { _ := arch.syscall1(XU_SYS_HANDLE_CLOSE, g_comp_vmo_h) }
+        if g_comp_ep_h > u64(0) { _ := arch.syscall1(XU_SYS_HANDLE_CLOSE, g_comp_ep_h) }
+        g_comp_active = false
+        g_comp_ep_h = u64(0)
+        g_comp_vmo_h = u64(0)
+        g_comp_vmo_va = u64(0)
+        g_comp_vmo_pages = 0
+        g_comp_x = 0
+        g_comp_y = 0
+        g_comp_w = 0
+        g_comp_h = 0
+        g_comp_seq = u32(0)
+        g_comp_in_rx_h = u64(0)
+        g_comp_in_key = u64(0)
+        g_comp_in_min_seq = u32(1)
+        g_comp_btns = u32(0)
+    }
+}
+
+fn xuos_comp_try_connect_rect(x int, y int, w int, h int) u64 {
     if w <= 0 || h <= 0 { << u64(0) }
     svc := "org.xulang.displayd"
     $ep := u64(0)
@@ -347,8 +317,10 @@ fn xuos_comp_try_connect(w int, h int) u64 {
         xuos_wr_u32_le(tp, 12, g_comp_sid)
         xuos_wr_u32_le(tp, 16, u32(1))
         xuos_wr_u32_le(tp, 20, u32(1))
-        xuos_wr_u32_le(tp, 32, u32(w))
-        xuos_wr_u32_le(tp, 36, u32(h))
+        xuos_wr_u32_le(tp, 24, u32(x))
+        xuos_wr_u32_le(tp, 28, u32(y))
+        xuos_wr_u32_le(tp, 32, u32(x + w))
+        xuos_wr_u32_le(tp, 36, u32(y + h))
         xuos_wr_u32_le(tp, 40, u32(pages))
         xuos_wr_u32_le(tp, 44, u32(10))
         $rel := u64(0)
@@ -359,6 +331,8 @@ fn xuos_comp_try_connect(w int, h int) u64 {
             _ := arch.syscall1(XU_SYS_HANDLE_CLOSE, ep)
             << u64(0)
         }
+        rep_x := xuos_rd_i32_le(rp, 24)
+        rep_y := xuos_rd_i32_le(rp, 28)
         if rel > u64(0) { _ := arch.syscall1(XU_SYS_HANDLE_CLOSE, rel) }
         $pair := [2]i32{i32(0), i32(0)}
         $in_rx := u64(0)
@@ -387,6 +361,8 @@ fn xuos_comp_try_connect(w int, h int) u64 {
         g_comp_vmo_h = vh
         g_comp_vmo_va = va
         g_comp_vmo_pages = pages
+        g_comp_x = rep_x
+        g_comp_y = rep_y
         g_comp_w = w
         g_comp_h = h
         g_comp_seq = u32(0)
@@ -457,11 +433,11 @@ fn xuos_fb_query_size(out_w $&int, out_h $&int) bool {
     << false
 }
 
-fn xuos_ring_fb_map() u64 {
+fn xuos_ring_fb_map_direct(fw int, fh int) u64 {
     _ := xuos_ensure_ring()
-    $fw := 1120
-    $fh := 720
-    _ := xuos_fb_query_size($&fw, $&fh)
+    unsafe {
+        if g_fb_vmo_va != u64(0) { << g_fb_vmo_va }
+    }
     $pages := ((fw * fh * 4) + 4095) / 4096
     if pages < 1 { pages = 1 }
     if pages <= VMO_MAX_PAGES {
@@ -472,6 +448,7 @@ fn xuos_ring_fb_map() u64 {
                 va := arch.syscall3(XU_SYS_VMAR_MAP_RANGE, fh_vmo, u64(0), packed)
                 if va != u64(0) && va < 0xFFFFFFFFFFFFF000u64 {
                     g_fb_vmo_h = fh_vmo
+                    g_fb_vmo_va = va
                     << va
                 }
                 _ := arch.syscall1(XU_SYS_HANDLE_CLOSE, fh_vmo)
@@ -480,9 +457,56 @@ fn xuos_ring_fb_map() u64 {
     }
     unsafe {
         va := arch.syscall0(XU_SYS_FB_MAP)
-        if va < 0xFFFFFFFFFFFFF000u64 && va != u64(0) { << va }
+        if va < 0xFFFFFFFFFFFFF000u64 && va != u64(0) {
+            g_fb_vmo_va = va
+            << va
+        }
     }
-    << xuos_comp_try_connect(fw, fh)
+    << u64(0)
+}
+
+fn xuos_ring_fb_map() u64 {
+    $fw := pcore.DEF_WIN_W
+    $fh := pcore.DEF_WIN_H
+    _ := xuos_fb_query_size($&fw, $&fh)
+    va := xuos_ring_fb_map_direct(fw, fh)
+    if va != u64(0) { << va }
+    << xuos_comp_try_connect_rect(0, 0, fw, fh)
+}
+
+pub fn xuos_window_map(want_max bool, pref_w int, pref_h int, out_w $&int, out_h $&int) u64 {
+    $sw := pcore.DEF_WIN_W
+    $sh := pcore.DEF_WIN_H
+    _ := xuos_fb_query_size($&sw, $&sh)
+    work_x := XUOS_DOCK_W
+    work_y := XUOS_MENUBAR_H
+    work_w := pcore.max_i(320, sw - XUOS_DOCK_W)
+    work_h := pcore.max_i(240, sh - XUOS_MENUBAR_H)
+    $wx := work_x
+    $wy := work_y
+    $ww := work_w
+    $wh := work_h
+    if !want_max {
+        ww = pcore.clamp_i(pref_w, 640, pcore.max_i(640, work_w - 48))
+        wh = pcore.clamp_i(pref_h, 420, pcore.max_i(420, work_h - 36))
+        wx = work_x + pcore.max_i(0, (work_w - ww) / 2)
+        wy = work_y + pcore.max_i(0, (work_h - wh) / 2)
+    }
+    unsafe {
+        if g_comp_active { xuos_comp_disconnect() }
+    }
+    va := xuos_comp_try_connect_rect(wx, wy, ww, wh)
+    if va != u64(0) {
+        *out_w = ww
+        *out_h = wh
+        set_fb_size(ww, wh)
+        << va
+    }
+    fb_va := xuos_ring_fb_map_direct(sw, sh)
+    *out_w = sw
+    *out_h = sh
+    set_fb_size(sw, sh)
+    << fb_va
 }
 
 fn xuos_ring_fb_present(y0 int, y1 int) bool {
@@ -510,6 +534,7 @@ fn xuos_ring_fb_present(y0 int, y1 int) bool {
             xuos_wr_u32_le(tp, 12, g_comp_sid)
             xuos_wr_u32_le(tp, 16, u32(1))
             xuos_wr_u32_le(tp, 20, u32(1))
+            xuos_wr_u32_le(tp, 24, u32(0))
             xuos_wr_u32_le(tp, 28, u32(cy0))
             xuos_wr_u32_le(tp, 32, u32(g_comp_w))
             xuos_wr_u32_le(tp, 36, u32(cy1))

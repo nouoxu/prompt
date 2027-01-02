@@ -12,6 +12,15 @@ pcore #prompt/core
 #window/events
 
 const KEY_FB_SIZE = "prompt.platform.fb_size"
+pub const XUOS_MENUBAR_H = 28
+pub const XUOS_DOCK_W = 88
+
+pub fn xuos_comp_begin_drag() bool { << false }
+pub fn xuos_comp_minimize() bool { << false }
+pub fn xuos_comp_set_pin(on bool) bool {
+    _ := on
+    << false
+}
 
 pub struct HostDesktopWindow {
     pub active bool
@@ -114,6 +123,17 @@ pub fn fb_native_query_size(out_w $&int, out_h $&int) bool {
     _ := out_w
     _ := out_h
     << false
+}
+
+pub fn xuos_comp_is_active() bool { << false }
+
+pub fn xuos_comp_disconnect() {}
+
+pub fn xuos_window_map(want_max bool, pref_w int, pref_h int, out_w $&int, out_h $&int) u64 {
+    _ := want_max
+    *out_w = pref_w
+    *out_h = pref_h
+    << u64(0)
 }
 
 pub fn host_clipboard_get() string {

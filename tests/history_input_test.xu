@@ -204,6 +204,46 @@ fn test_global_summon_hotkey(s $&TestSuite) {
     }
 }
 
+fn test_lf_enter_normalization(s $&TestSuite) {
+    $cfg := pcore.config_default()
+    cfg.shell_name = "xush"
+    $app := papp.app_new(1120, 720, cfg, "/tmp")
+    pi := app.active_pane_index()
+    s.check(pi >= 0 && app.panes[pi].term.encode_key(10, 0) == "\r", "encode_key(10, 0) normalized LF to CR")
+    s.check(pi >= 0 && app.panes[pi].term.encode_key(13, 0) == "\r", "encode_key(13, 0) returned CR")
+
+    // LF (10) via app.handle_key_down executes typed command in ZLE
+    if pi >= 0 {
+        app.panes[pi].zle.history_path = ""
+        cmd_txt := "echo LF_ENTER_OK"
+        _ := app.handle_text_input(&cmd_txt)
+        _ := app.handle_key_down(10, 0)
+        _ := app.tick()
+        scr := app.panes[pi].term.grid.extract_text_range(0, 0, app.panes[pi].term.grid.rows - 1, app.panes[pi].term.grid.cols - 1)
+        s.check(pcore.index_of(&scr, "LF_ENTER_OK", 0) >= 0 && app.panes[pi].zle.env.last_exit == 0 && app.panes[pi].zle.history.len > 0 && app.panes[pi].zle.history[app.panes[pi].zle.history.len - 1] == "echo LF_ENTER_OK", "handle_key_down(10, 0) executed command in ZLE")
+    }
+
+    // LF (10) submits and closes modals (paste confirm dialog, tab rename, command palette)
+    app.paste_dlg_open = true
+    app.paste_dlg_text = "line1\nline2"
+    app.paste_dlg_lines = 2
+    _ := app.handle_key_down(10, 0)
+    s.check(!app.paste_dlg_open, "handle_key_down(10, 0) confirmed and closed paste dialog")
+
+    app.tab_rename_idx = 0
+    app.tab_rename_buf = "LFTitle"
+    _ := app.handle_key_down(10, 0)
+    s.check(app.tab_rename_idx == -1 && app.tabs[0].custom_title && app.tabs[0].title == "LFTitle", "handle_key_down(10, 0) committed and closed tab rename modal")
+
+    app.palette_open = true
+    app.palette_query = ""
+    app.palette_sel = 0
+    _ := app.handle_key_down(10, 0)
+    s.check(!app.palette_open, "handle_key_down(10, 0) executed and closed command palette")
+
+    for ci in 0:app.panes.len { app.panes[ci].close_session() }
+}
+
 fn main() {
     iso_dir := plat.platform_temp_dir() + "/prompt_hist_test_" + str(os.getpid())
     _ := os.setenv("PROMPT_CONFIG_DIR", iso_dir + "") >>> (err) {
@@ -217,6 +257,7 @@ fn main() {
     $suite := TestSuite{passed: 0, failed: 0}
     test_history_substring_and_prompt_styles($&suite)
     test_global_summon_hotkey($&suite)
+    test_lf_enter_normalization($&suite)
     _ := os.remove_all(iso_dir) >>> (err) {
         _ := err
         <<

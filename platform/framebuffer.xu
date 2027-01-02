@@ -31,6 +31,24 @@ pub fn sw_raster_new(w int, h int) SwRaster {
     }
 }
 
+pub fn sw_raster_from_va(w int, h int, va u64) SwRaster {
+    cw := pcore.clamp_i(w, 64, 8192)
+    ch := pcore.clamp_i(h, 64, 8192)
+    $pixels := ""
+    if va == u64(0) {
+        sp := " "
+        pixels = strings.repeat(&sp, cw * ch * 4)
+    }
+    << SwRaster{
+        width: cw,
+        height: ch,
+        pixels: pixels,
+        fb_va: va,
+        dirty_y0: 0,
+        dirty_y1: ch
+    }
+}
+
 pub fn (r $&SwRaster) ensure_size(w int, h int) {
     cw := pcore.clamp_i(w, 64, 8192)
     ch := pcore.clamp_i(h, 64, 8192)

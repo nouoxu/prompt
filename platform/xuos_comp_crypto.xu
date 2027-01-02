@@ -1,0 +1,112 @@
+@prompt/platform
+$xuos
+
+#crypto/poly1305
+#crypto/sha256
+#crypto/subtle
+
+fn xuos_cc_rotl32(x u32, n u32) u32 {
+    << (x << n) | (x >> (u32(32) - n))
+}
+
+fn xuos_cc_qr(st $&[16]u32, a int, b int, c int, d int) {
+    st[a] = st[a] + st[b]
+    st[d] = xuos_cc_rotl32(st[d] ^ st[a], u32(16))
+    st[c] = st[c] + st[d]
+    st[b] = xuos_cc_rotl32(st[b] ^ st[c], u32(12))
+    st[a] = st[a] + st[b]
+    st[d] = xuos_cc_rotl32(st[d] ^ st[a], u32(8))
+    st[c] = st[c] + st[d]
+    st[b] = xuos_cc_rotl32(st[b] ^ st[c], u32(7))
+}
+
+fn xuos_cc_rd_u32(s &string, off int) u32 {
+    << u32(s[off] & 255) |
+       (u32(s[off + 1] & 255) << u32(8)) |
+       (u32(s[off + 2] & 255) << u32(16)) |
+       (u32(s[off + 3] & 255) << u32(24))
+}
+
+fn xuos_cc_block(key32 &string, counter u32, nonce12 &[12]u8, out64 $&[64]u8) {
+    $st := [16]u32{
+        u32(0x61707865), u32(0x3320646e), u32(0x79622d32), u32(0x6b206574),
+        xuos_cc_rd_u32(key32, 0), xuos_cc_rd_u32(key32, 4),
+        xuos_cc_rd_u32(key32, 8), xuos_cc_rd_u32(key32, 12),
+        xuos_cc_rd_u32(key32, 16), xuos_cc_rd_u32(key32, 20),
+        xuos_cc_rd_u32(key32, 24), xuos_cc_rd_u32(key32, 28),
+        counter,
+        u32(nonce12[0]) | (u32(nonce12[1]) << u32(8)) | (u32(nonce12[2]) << u32(16)) | (u32(nonce12[3]) << u32(24)),
+        u32(nonce12[4]) | (u32(nonce12[5]) << u32(8)) | (u32(nonce12[6]) << u32(16)) | (u32(nonce12[7]) << u32(24)),
+        u32(nonce12[8]) | (u32(nonce12[9]) << u32(8)) | (u32(nonce12[10]) << u32(16)) | (u32(nonce12[11]) << u32(24))
+    }
+    $w := st
+    $r := 0
+    while r < 10 {
+        xuos_cc_qr($&w, 0, 4, 8, 12)
+        xuos_cc_qr($&w, 1, 5, 9, 13)
+        xuos_cc_qr($&w, 2, 6, 10, 14)
+        xuos_cc_qr($&w, 3, 7, 11, 15)
+        xuos_cc_qr($&w, 0, 5, 10, 15)
+        xuos_cc_qr($&w, 1, 6, 11, 12)
+        xuos_cc_qr($&w, 2, 7, 8, 13)
+        xuos_cc_qr($&w, 3, 4, 9, 14)
+        r += 1
+    }
+    for i in 0:16 {
+        v := w[i] + st[i]
+        o := i * 4
+        out64[o] = u8(v & u32(255))
+        out64[o + 1] = u8((v >> u32(8)) & u32(255))
+        out64[o + 2] = u8((v >> u32(16)) & u32(255))
+        out64[o + 3] = u8((v >> u32(24)) & u32(255))
+    }
+}
+
+fn xuos_comp_open_input(pkt &[48]u8, key u64, expect_sid u32, min_seq u32, out5 $&[5]u32) bool {
+    unsafe {
+        pp := ((&pkt[0]) as *raw u8) as u64
+        if xuos_rd_u32_le(pp, 0) != u32(0x58494E50) || xuos_rd_u32_le(pp, 4) != u32(1) { << false }
+        sid := xuos_rd_u32_le(pp, 8)
+        seq := xuos_rd_u32_le(pp, 12)
+        nonce := xuos_rd_u32_le(pp, 16)
+        if sid != expect_sid || seq < min_seq || key == u64(0) { << false }
+        $seed := make_string(31)
+        tag_s := "XUOS-COMP-INPUT-AEAD-V2"
+        for ti in 0:23 { seed[ti] = tag_s[ti] & 255 }
+        for ki in 0:8 { seed[23 + ki] = int((key >> u64(ki * 8)) & u64(255)) }
+        k32 := sha256.sum256_bytes(seed)
+        $n12 := [12]u8{
+            u8(sid & u32(255)), u8((sid >> u32(8)) & u32(255)), u8((sid >> u32(16)) & u32(255)), u8((sid >> u32(24)) & u32(255)),
+            u8(seq & u32(255)), u8((seq >> u32(8)) & u32(255)), u8((seq >> u32(16)) & u32(255)), u8((seq >> u32(24)) & u32(255)),
+            u8(nonce & u32(255)), u8((nonce >> u32(8)) & u32(255)), u8((nonce >> u32(16)) & u32(255)), u8((nonce >> u32(24)) & u32(255))
+        }
+        $blk0 := [64]u8{}
+        xuos_cc_block(&k32, u32(0), &n12, $&blk0)
+        $otk := make_string(32)
+        for oi in 0:32 { otk[oi] = int(blk0[oi]) }
+        $aad := make_string(20)
+        for ai in 0:20 { aad[ai] = int(pkt[ai]) }
+        $ct := [20]u8{}
+        for ci in 0:20 { ct[ci] = pkt[20 + ci] }
+        $tag16 := [16]u8{}
+        poly1305.sum_aead_into_ptr(&otk, &aad, (($&ct[0]) as *raw u8) as int, 20, (($&tag16[0]) as *raw u8) as int)
+        $exp_t := make_string(8)
+        $got_t := make_string(8)
+        for ji in 0:8 {
+            exp_t[ji] = int(tag16[ji] ^ tag16[ji + 8])
+            got_t[ji] = int(pkt[40 + ji])
+        }
+        if subtle.constant_time_compare(&exp_t, &got_t) != 1 { << false }
+        $ks := [64]u8{}
+        xuos_cc_block(&k32, u32(1), &n12, $&ks)
+        $pt := [20]u8{}
+        for pi in 0:20 { pt[pi] = pkt[20 + pi] ^ ks[pi] }
+        ptp := (($&pt[0]) as *raw u8) as u64
+        out5[0] = xuos_rd_u32_le(ptp, 0)
+        out5[1] = xuos_rd_u32_le(ptp, 4)
+        out5[2] = xuos_rd_u32_le(ptp, 8)
+        out5[3] = xuos_rd_u32_le(ptp, 12)
+        out5[4] = seq
+        << true
+    }
+}

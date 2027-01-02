@@ -178,17 +178,29 @@ fn send_xuos_prompt_reply(app &papp.PromptApp) {
     _ := plat.bootstrap_native_send(&reply)
 }
 
+fn normalize_xuos_key(code int) int {
+    if code == 10 { << 13 }
+    if code == 256 { << pcore.KEY_UP }
+    if code == 257 { << pcore.KEY_DOWN }
+    if code == 258 { << pcore.KEY_LEFT }
+    if code == 259 { << pcore.KEY_RIGHT }
+    if code == 260 { << pcore.KEY_HOME }
+    if code == 261 { << pcore.KEY_END }
+    if code == 262 { << pcore.KEY_PGUP }
+    if code == 263 { << pcore.KEY_PGDN }
+    if code == 264 { << pcore.KEY_DEL }
+    if code >= 270 && code <= 281 { << pcore.KEY_F1 + (code - 270) }
+    << code
+}
+
 fn run_xuos_native() int {
-    $fw := pcore.DEF_WIN_W
-    $fh := pcore.DEF_WIN_H
-    _ := plat.fb_native_query_size($&fw, $&fh)
-    plat.set_fb_size(fw, fh)
     cur_loc := plat.locale_native_get()
     mode_s := plat.sys_native_telemetry(6)
     is_smoke := pcore.index_of(&mode_s, "smoke", 0) >= 0
 
     $cfg := plat.platform_load_config()
     $init_cwd := "/tmp"
+    $init_cmd := ""
     $wins_mask := ""
     $ipc_clip := ""
     $boot_ipc_ok := false
@@ -210,6 +222,8 @@ fn run_xuos_native() int {
                         else if v == "dark" { cfg.theme_name = "obsidian-dark" }
                     } else if k == "cwd" && v.len > 0 {
                         init_cwd = v + ""
+                    } else if k == "cmd" && v.len > 0 {
+                        init_cmd = v + ""
                     } else if k == "wins" && v.len >= 6 {
                         wins_mask = v[0:6]
                     } else if k == "clip" && v.len > 0 {
@@ -220,25 +234,35 @@ fn run_xuos_native() int {
         }
     }
 
-    $fonts := prend.font_context_new_with_family(cfg.font_family + "", cfg.font_size, !is_smoke)
-    $app := papp.app_new(fw, fh, cfg, init_cwd)
-    if app.panes.len > 0 {
-        app.panes[0].zle.env.xuos_wins_mask = wins_mask
-        app.panes[0].zle.env.xuos_clip = ipc_clip
-    }
-    $raster := plat.sw_raster_new(fw, fh)
-    if raster.fb_va == u64(0) {
+    pref_w := pcore.min_i(cfg.window_width, 1040)
+    pref_h := pcore.min_i(cfg.window_height, 660)
+    $ww := pref_w
+    $wh := pref_h
+    fb_va := plat.xuos_window_map(false, pref_w, pref_h, $&ww, $&wh)
+    if fb_va == u64(0) {
         println("[XUPROMPT] failed to map zero-copy framebuffer")
         << 1
     }
 
+    $fonts := prend.font_context_new_with_family(cfg.font_family + "", cfg.font_size, !is_smoke)
+    $app := papp.app_new(ww, wh, cfg, init_cwd)
+    app.window_maximized = false
+    if app.panes.len > 0 {
+        app.panes[0].zle.env.xuos_wins_mask = wins_mask
+        app.panes[0].zle.env.xuos_clip = ipc_clip
+    }
+    $raster := plat.sw_raster_from_va(ww, wh, fb_va)
+    if !is_smoke && init_cmd.len > 0 && app.panes.len > 0 {
+        _ := app.panes[0].run_command_line(init_cmd)
+    }
+
     app.render($&raster, $&fonts)
-    raster.present_rows_native(0, fh)
+    raster.present_rows_native(0, wh)
     if is_smoke {
         h1 := raster.pixel_sample_hash()
         app.set_theme_by_name(pcore.sel_s(app.theme.is_dark, "paper-light", "obsidian-dark"))
         app.render($&raster, $&fonts)
-        raster.present_rows_native(0, fh)
+        raster.present_rows_native(0, wh)
         h2 := raster.pixel_sample_hash()
 
         zcfb_ok := raster.fb_va != u64(0) && plat.try_read("/dev/fb0", "__RETIRED__") == "__RETIRED__"
@@ -280,9 +304,11 @@ fn run_xuos_native() int {
                 " nipc=" + str(pcore.sel_i(nipc_ok, 1, 0)) +
                 " h1=" + str(h1) + " h2=" + str(h2) + " OK")
         if h1 <= 0 || h1 == h2 || !zcfb_ok || !ninp_ok || !nloc_ok || !npwr_ok || !nnet_ok || !ntel_ok || !nipc_ok {
+            plat.xuos_comp_disconnect()
             << 3
         }
         send_xuos_prompt_reply(&app)
+        plat.xuos_comp_disconnect()
         << 0
     }
 
@@ -324,7 +350,7 @@ fn run_xuos_native() int {
                 if (dz & 0x80000000) != 0 { dz = dz - 0x100000000 }
                 if app.handle_wheel(ex, ey, dz, 0, cw, ch) { dirty = true }
             } else if ek == 6 {
-                code := ev & 0xFFFF
+                code := normalize_xuos_key(ev & 0xFFFF)
                 mods := (ev >> 16) & 0xFF
                 if code >= 32 && code <= 126 && (mods & (pcore.MOD_CMD | pcore.MOD_CTRL | pcore.MOD_ALT)) == 0 {
                     $ch_s := ""
@@ -333,6 +359,34 @@ fn run_xuos_native() int {
                 } else if app.handle_key_down(code, mods) {
                     dirty = true
                 }
+            }
+        }
+        if app.want_window_drag {
+            app.want_window_drag = false
+            if !app.window_maximized { _ := plat.xuos_comp_begin_drag() }
+        }
+        if app.want_window_minimize {
+            app.want_window_minimize = false
+            if !plat.xuos_comp_minimize() { app.request_exit = true }
+        }
+        if app.want_sync_pin {
+            app.want_sync_pin = false
+            _ := plat.xuos_comp_set_pin(app.cfg.always_on_top)
+        }
+        if app.want_window_maximize {
+            app.want_window_maximize = false
+            next_max := !app.window_maximized
+            $nw := ww
+            $nh := wh
+            nva := plat.xuos_window_map(next_max, pref_w, pref_h, $&nw, $&nh)
+            if nva != u64(0) {
+                ww = nw
+                wh = nh
+                app.window_maximized = next_max
+                raster = plat.sw_raster_from_va(nw, nh, nva)
+                app.layout(nw, nh, &fonts)
+                app.needs_full_redraw = true
+                dirty = true
             }
         }
         if dirty || app.needs_full_redraw {
@@ -346,6 +400,7 @@ fn run_xuos_native() int {
         }
     }
     send_xuos_prompt_reply(&app)
+    plat.xuos_comp_disconnect()
     << 0
 }
 
