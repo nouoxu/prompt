@@ -562,14 +562,19 @@ fn test_windows_paths_and_home_cd(s $&TestSuite) {
     unc2 := "\\\\server\\share\\a"
     s.check(psh.normalize_dir_path(&unc2, &"..\\..") == "\\\\server\\share", "win UNC normalize clamps at share root")
 
+    win_tmp := "C:/Users/runneradmin/AppData/Local/Temp"
+    win_sub := win_tmp + "/prompt_home_cd_1"
+    s.check(psh.normalize_dir_path(&win_tmp, &win_sub) == "C:\\Users\\runneradmin\\AppData\\Local\\Temp\\prompt_home_cd_1", "win normalize forward-slash drive path matches cd output")
+
     base_tmp := plat.platform_temp_dir()
     $env := psh.shell_env_new(base_tmp + "")
     sub_home := base_tmp + "/prompt_home_cd_" + str(os.getpid())
+    want_home := psh.normalize_dir_path(&base_tmp, &sub_home)
     _ := env.eval_line(&("rm -rf " + sub_home + "; mkdir -p " + sub_home + "/work"), false)
     env.set_var(&"HOME", &sub_home)
     _ := env.eval_line(&("cd " + sub_home + "/work"), false)
     r_cd := env.eval_line(&"cd", false)
-    s.check(r_cd.exit_code == 0 && env.cwd == sub_home, "cd with no args jumps to HOME")
+    s.check(r_cd.exit_code == 0 && env.cwd == want_home, "cd with no args jumps to HOME")
     _ := env.eval_line(&("rm -rf " + sub_home), false)
 
     $cfg := pcore.config_default()
