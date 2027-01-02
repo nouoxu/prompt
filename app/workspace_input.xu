@@ -3,6 +3,8 @@
 pcore #prompt/core
 plat #prompt/platform
 prend #prompt/render
+#time
+#ui/widgets
 
 // Workspace Pointer, Hover Cursor, Chrome, Status Bar Pills & Split-Divider Routing.
 
@@ -307,24 +309,24 @@ pub fn (a $&PromptApp) handle_pointer_down_ex(px int, py int, btn int, mods int,
 
     right_excl := 232
     compact_start := plat.win_ctrl_left_inset(&a.win_ctrl_policy) + 4
+    if a.cfg.chrome_style != pcore.CHROME_ZEN || a.wc_touch.is_popover_open() {
+        $wc_x0 := 0
+        $wc_y0 := 0
+        $wc_x1 := 0
+        $wc_y1 := 0
+        plat.win_ctrl_cluster_bounds(&a.win_ctrl_policy, 0, 0, $&wc_x0, $&wc_y0, $&wc_x1, $&wc_y1)
+        wc_pol := widgets.WindowControlPolicy{show_min: a.win_ctrl_policy.show_min, show_max: a.win_ctrl_policy.show_max, show_pin: a.win_ctrl_policy.show_pin}
+        $wbtn := widgets.WIN_BTN_NONE
+        if a.wc_touch.on_down(&wc_pol, wc_x0, wc_y0, px, py, i64(time.now() / 1000000), false, $&wbtn) {
+            if wbtn == plat.WIN_BTN_CLOSE { a.request_exit = true }
+            else if wbtn == plat.WIN_BTN_MIN { a.want_window_minimize = true }
+            else if wbtn == plat.WIN_BTN_MAX { a.want_window_maximize = true }
+            else if wbtn == plat.WIN_BTN_PIN { a.toggle_always_on_top() }
+            a.needs_full_redraw = true
+            << true
+        }
+    }
     if a.cfg.chrome_style != pcore.CHROME_ZEN && py >= 0 && py < pcore.TITLEBAR_H {
-        wbtn := plat.win_ctrl_hit_btn(&a.win_ctrl_policy, 0, 0, px, py)
-        if wbtn == plat.WIN_BTN_CLOSE {
-            a.request_exit = true
-            << true
-        }
-        if wbtn == plat.WIN_BTN_MIN {
-            a.want_window_minimize = true
-            << true
-        }
-        if wbtn == plat.WIN_BTN_MAX {
-            a.want_window_maximize = true
-            << true
-        }
-        if wbtn == plat.WIN_BTN_PIN {
-            a.toggle_always_on_top()
-            << true
-        }
         bi := titlebar_button_index_at(a.width, px, py)
         if bi == 0 {
             a.palette_open = !a.palette_open
@@ -513,6 +515,19 @@ pub fn (a $&PromptApp) handle_pointer_move(px int, py int, btns int, mods int, c
     a.hover_x = px
     a.hover_y = py
     a.hover_mods = mods
+    if a.cfg.chrome_style != pcore.CHROME_ZEN || a.wc_touch.is_popover_open() {
+        $wc_x0 := 0
+        $wc_y0 := 0
+        $wc_x1 := 0
+        $wc_y1 := 0
+        plat.win_ctrl_cluster_bounds(&a.win_ctrl_policy, 0, 0, $&wc_x0, $&wc_y0, $&wc_x1, $&wc_y1)
+        wc_pol := widgets.WindowControlPolicy{show_min: a.win_ctrl_policy.show_min, show_max: a.win_ctrl_policy.show_max, show_pin: a.win_ctrl_policy.show_pin}
+        wc_dirty := a.wc_touch.on_move(&wc_pol, wc_x0, wc_y0, px, py, i64(time.now() / 1000000), false)
+        if wc_dirty || a.wc_touch.is_popover_open() {
+            a.needs_full_redraw = true
+            if a.wc_touch.dragging { << true }
+        }
+    }
     if a.prefs_open {
         << handle_prefs_pointer_move(a, px, py, btns, mods)
     }
@@ -558,6 +573,16 @@ pub fn (a $&PromptApp) handle_pointer_move(px int, py int, btns int, mods int, c
 }
 
 pub fn (a $&PromptApp) handle_pointer_up(px int, py int, btn int, mods int, cell_w int, cell_h int) bool {
+    wc_pol := widgets.WindowControlPolicy{show_min: a.win_ctrl_policy.show_min, show_max: a.win_ctrl_policy.show_max, show_pin: a.win_ctrl_policy.show_pin}
+    $wbtn := widgets.WIN_BTN_NONE
+    if a.wc_touch.on_up(&wc_pol, px, py, i64(time.now() / 1000000), $&wbtn) {
+        if wbtn == plat.WIN_BTN_CLOSE { a.request_exit = true }
+        else if wbtn == plat.WIN_BTN_MIN { a.want_window_minimize = true }
+        else if wbtn == plat.WIN_BTN_MAX { a.want_window_maximize = true }
+        else if wbtn == plat.WIN_BTN_PIN { a.toggle_always_on_top() }
+        a.needs_full_redraw = true
+        << true
+    }
     if a.prefs_open { << handle_prefs_pointer_up(a, px, py, btn, mods) }
     if a.tab_drag.active {
         << commit_tab_drag(a, px, py, cell_w, cell_h)

@@ -484,8 +484,12 @@ fn test_window_pin_and_controls(s $&TestSuite) {
         plat.win_ctrl_hit_btn(&app.win_ctrl_policy, 0, 0, 27, 27) == plat.WIN_BTN_PIN,
         "Prompt 2x2 corners map TL=close, TR=max, BL=min, BR=pin"
     )
+    // Teleport tap (no 120ms hover dwell): opens touch popover instead of firing Pin immediately!
     _ := app.handle_pointer_down(27, 27)
-    s.check(app.cfg.always_on_top, "top-left 2x2 Pin button toggled always_on_top on")
+    s.check(!app.cfg.always_on_top && app.wc_touch.is_popover_open(), "teleport tap opens Prompt touch popover safely")
+    _ := app.handle_pointer_up(27, 27, 1, 0, 8, 18)
+    _ := app.handle_pointer_down(84, 84)
+    s.check(app.cfg.always_on_top && !app.wc_touch.is_popover_open(), "second tap on Pin tile toggled always_on_top on")
 
     // Preferences Appearance tab Opacity slider drag
     app.prefs_open = true
@@ -503,16 +507,23 @@ fn test_window_pin_and_controls(s $&TestSuite) {
     app.cfg.background_opacity_pct = 100
     app.prefs_open = false
 
-    // Top-left 2x2 Pin button toggles off & system policy omits optional min/max/pin buttons cleanly
+    // Press-drag-release onto Pin toggles off & system policy disables optional min/max/pin buttons cleanly
     _ := app.handle_pointer_down(27, 27)
-    s.check(!app.cfg.always_on_top, "top-left 2x2 Pin button toggled always_on_top off")
+    _ := app.handle_pointer_move(84, 84, 1, 0, 8, 18)
+    _ := app.handle_pointer_up(84, 84, 1, 0, 8, 18)
+    s.check(!app.cfg.always_on_top && !app.wc_touch.is_popover_open(), "press-drag-release onto Pin tile toggled always_on_top off")
     app.win_ctrl_policy = plat.WindowControlPolicy{show_min: false, show_max: false, show_pin: false}
     app.want_window_minimize = false
     app.want_window_maximize = false
-    _ := app.handle_pointer_down(27, 11)
-    _ := app.handle_pointer_down(11, 27)
-    _ := app.handle_pointer_down(27, 27)
-    s.check(!app.want_window_minimize && !app.want_window_maximize && !app.cfg.always_on_top && plat.win_ctrl_slots(&app.win_ctrl_policy).len == 4 && plat.win_ctrl_left_inset(&app.win_ctrl_policy) == 47 && plat.win_ctrl_hit_btn(&app.win_ctrl_policy, 0, 0, 11, 11) == plat.WIN_BTN_CLOSE && plat.win_ctrl_hit_btn(&app.win_ctrl_policy, 0, 0, 27, 11) == -1 && plat.win_ctrl_hit_btn(&app.win_ctrl_policy, 0, 0, 11, 27) == -1 && plat.win_ctrl_hit_btn(&app.win_ctrl_policy, 0, 0, 27, 27) == -1, "close-only policy renders 4 fixed slots with disabled optional buttons non-interactive")
+    app.wc_touch.set_input_mode(2)
+    _ := app.handle_pointer_down(11, 11)
+    _ := app.handle_pointer_up(11, 11, 1, 0, 8, 18)
+    _ := app.handle_pointer_down(84, 30)
+    _ := app.handle_pointer_down(30, 84)
+    _ := app.handle_pointer_down(84, 84)
+    s.check(app.wc_touch.is_popover_open() && !app.want_window_minimize && !app.want_window_maximize && !app.cfg.always_on_top && plat.win_ctrl_slots(&app.win_ctrl_policy).len == 4 && plat.win_ctrl_left_inset(&app.win_ctrl_policy) == 47 && plat.win_ctrl_hit_btn(&app.win_ctrl_policy, 0, 0, 11, 11) == plat.WIN_BTN_CLOSE && plat.win_ctrl_hit_btn(&app.win_ctrl_policy, 0, 0, 27, 11) == -1 && plat.win_ctrl_hit_btn(&app.win_ctrl_policy, 0, 0, 11, 27) == -1 && plat.win_ctrl_hit_btn(&app.win_ctrl_policy, 0, 0, 27, 27) == -1, "close-only policy renders 4 fixed slots with disabled optional buttons non-interactive")
+    _ := app.wc_touch.dismiss()
+    app.wc_touch.set_input_mode(0)
     app.win_ctrl_policy = plat.win_ctrl_policy_default()
 
     // Command Palette action & keyboard shortcut

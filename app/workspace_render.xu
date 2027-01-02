@@ -196,11 +196,29 @@ fn draw_quad_tile(raster $&plat.SwRaster, x int, y int, w int, h int, r int, mas
 }
 
 fn draw_modal_close_box(raster $&plat.SwRaster, th &pcore.TermTheme, bx int, by int, tl_r int, hov bool) {
+    draw_modal_close_box_ex(raster, th, bx, by, tl_r, hov, false)
+}
+
+fn draw_modal_close_box_ex(raster $&plat.SwRaster, th &pcore.TermTheme, bx int, by int, tl_r int, hov bool, touch_mode bool) {
     _ := tl_r
     base := raster.pix_ptr()
     if (base as usize) == usize(0) { << }
     raster.mark_dirty_rows(by, by + 22)
-    widgets.paint_modal_close_argb_ptr(base, raster.width, raster.height, raster.width, 1, bx, by, th.is_dark, hov)
+    widgets.paint_modal_close_touch_argb_ptr(base, raster.width, raster.height, raster.width, 1, bx, by, th.is_dark, hov, touch_mode)
+}
+
+fn render_window_controls_popover(raster $&plat.SwRaster, a &PromptApp) {
+    if !a.wc_touch.is_popover_open() { << }
+    base := raster.pix_ptr()
+    if (base as usize) == usize(0) { << }
+    $px := 0
+    $py := 0
+    $pw := 0
+    $ph := 0
+    a.wc_touch.popover_bounds($&px, $&py, $&pw, $&ph)
+    wp := widgets.WindowControlPolicy{show_min: a.win_ctrl_policy.show_min, show_max: a.win_ctrl_policy.show_max, show_pin: a.win_ctrl_policy.show_pin}
+    raster.mark_dirty_rows(pcore.max_i(0, py - 4), py + ph + 6)
+    widgets.paint_window_controls_popover_argb_ptr(base, raster.width, raster.height, raster.width, 1, px, py, a.theme.is_dark, a.hover_x, a.hover_y, &wp, a.cfg.always_on_top, a.window_maximized, a.wc_touch.active_btn)
 }
 
 fn (a $&PromptApp) render_tab_strip(raster $&plat.SwRaster, fonts $&prend.FontContext, tb_y int, start_x int, bar_h int, is_bottom bool, track_bg int, ws_alpha int) {
@@ -667,6 +685,7 @@ pub fn (a $&PromptApp) render(raster $&plat.SwRaster, fonts $&prend.FontContext)
     }
 
     render_tab_drag_overlay(raster, fonts, a)
+    render_window_controls_popover(raster, a)
     if a.about_modal_mode > 0 { render_about_modal(raster, fonts, a) }
     render_toast_banner(raster, fonts, a)
     a.needs_full_redraw = false

@@ -4,6 +4,7 @@ pcore #prompt/core
 pi18n #prompt/i18n
 plat #prompt/platform
 prend #prompt/render
+#ui/widgets
 
 pub const SUPPORT_EMAIL = "nouoxu@gmail.com"
 pub const SPONSOR_KOFI_URL = "https://ko-fi.com/ripetap"
@@ -95,7 +96,7 @@ pub fn render_about_modal(raster $&plat.SwRaster, fonts $&prend.FontContext, a &
     // 44px Header with single top-left 22x22 close box
     raster.fill_rect(rx + 1, ry + ABOUT_HDR_H - 1, rw - 2, 1, bdr)
     cl_hov := rect_contains(a.hover_x, a.hover_y, rx + 11, ry + 11, 22, 22)
-    draw_modal_close_box(raster, th, rx + 11, ry + 11, 5, cl_hov)
+    draw_modal_close_box_ex(raster, th, rx + 11, ry + 11, 5, cl_hov, a.wc_touch.is_touch_mode())
     htitle := ab_lbl(a, "关于 令台 · Prompt", "About Prompt")
     _ := fonts.draw_ui_text(raster, rx + 44, fonts.ui_box_text_y(ry, ABOUT_HDR_H, 13.5), 13.5, th.fg_rgb, 255, true, &htitle, rx + 40, ry, rx + rw - 16, ry + ABOUT_HDR_H)
 
@@ -244,7 +245,7 @@ pub fn handle_about_click(a $&PromptApp, px int, py int) bool {
     $rw := 0
     $rh := 0
     about_rect(a, $&rx, $&ry, $&rw, $&rh)
-    if !rect_contains(px, py, rx, ry, rw, rh) || rect_contains(px, py, rx + 11, ry + 11, 22, 22) {
+    if !rect_contains(px, py, rx, ry, rw, rh) || widgets.modal_close_hit_ex(rx + 11, ry + 11, px, py, a.wc_touch.is_touch_mode()) {
         a.close_about_modal()
         << true
     }

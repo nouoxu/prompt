@@ -4,6 +4,7 @@ pcore #prompt/core
 pi18n #prompt/i18n
 plat #prompt/platform
 peng #prompt/engine
+#ui/widgets
 
 pub const KEY_REC_GLOBAL_HOTKEY = 1000
 
@@ -40,6 +41,7 @@ pub struct PromptApp {
     pub want_window_maximize bool
     pub window_maximized bool
     pub win_ctrl_policy plat.WindowControlPolicy
+    pub wc_touch widgets.WindowControlTouchState
     pub logo_img plat.AppLogoImage
     pub about_modal_mode int
     pub sponsor_img plat.AppLogoImage
@@ -107,6 +109,7 @@ pub fn app_new(w int, h int, cfg pcore.PromptConfig, initial_cwd string) PromptA
     init_pin := cfg.always_on_top
     init_upd := update_ui_state_new(&cfg)
     init_prompt_tmpl := cfg.xush_prompt + ""
+    init_cfg_im := cfg.input_mode + ""
     t0 := TabWorkspace{title: base_title, custom_title: false, nodes: [n0], root_idx: 0, active_pane_id: 1, zoomed_pane_id: 0}
     << PromptApp{
         cfg: cfg,
@@ -141,6 +144,7 @@ pub fn app_new(w int, h int, cfg pcore.PromptConfig, initial_cwd string) PromptA
         want_window_maximize: false,
         window_maximized: false,
         win_ctrl_policy: plat.platform_win_ctrl_policy(),
+        wc_touch: widgets.window_control_touch_state_new(widgets.parse_window_input_mode(&init_cfg_im)),
         logo_img: plat.platform_load_logo_image(),
         about_modal_mode: 0,
         sponsor_img: plat.app_logo_empty(),

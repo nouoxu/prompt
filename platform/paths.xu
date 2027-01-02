@@ -172,6 +172,8 @@ fn apply_system_xun_defaults(cfg $&pcore.PromptConfig, raw &string) {
             cfg.update_mirror = v
         } else if k == "auto_check_updates" {
             cfg.auto_check_updates = vl == "true" || vl == "1" || vl == "yes" || vl == "on"
+        } else if k == "input_mode" && (vl == "auto" || vl == "mouse" || vl == "touch") {
+            cfg.input_mode = vl
         }
     }
 }
